@@ -39,6 +39,12 @@
             "network"
           ],
           "additionalProperties": false
+        },
+        "assets": {
+          "type": "object",
+          "additionalProperties": {
+            "description": "Blob (structured clone, not JSON)"
+          }
         }
       },
       "required": [

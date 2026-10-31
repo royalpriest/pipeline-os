@@ -179,10 +179,18 @@ describe('runtime: kill, failures and timeouts', () => {
     ]);
   });
 
-  it('times out a step that never finishes', async () => {
-    const { kernel } = await testKernel({ stepTimeoutMs: 50 });
+  it('times out a step that goes quiet', async () => {
+    const { kernel } = await testKernel({ idleTimeoutMs: 50 });
+    // sleep reports progress every 250 ms for a 5 s sleep: too quiet.
     const r = await kernel.run('vault:hello.txt | sleep --ms 5000');
-    expect(r).toMatchObject({ ok: false, status: 'failed', error: 'timed out after 50ms' });
+    expect(r).toMatchObject({ ok: false, status: 'failed', error: 'no progress for 50ms' });
+  });
+
+  it('lets a long step run as long as it reports progress', async () => {
+    const { kernel } = await testKernel({ idleTimeoutMs: 150 });
+    // 400 ms total, progress every 20 ms.
+    const r = await kernel.run('vault:hello.txt | sleep --ms 400 | wordcount');
+    expect(r.ok && 'output' in r && r.output.data).toBe(6);
   });
 
   it('times out an app that never says ready', async () => {
