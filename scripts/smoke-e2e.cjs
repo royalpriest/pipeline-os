@@ -26,7 +26,9 @@ const expect = (text, ...needles) => {
   const first = page.locator('[data-testid=run]').first();
   const run1 = (await first.innerText()).replace(/\n+/g, ' | ');
   console.log('RUN1:', run1);
-  expect(run1, 'done', 'Number | 6', 'hello.txt', 'upper@1.0.0', 'wordcount@1.0.0');
+  expect(run1, 'done', 'hello.txt', 'upper@1.0.0', 'wordcount@1.0.0');
+  const result = (await first.locator('[data-testid=result]').innerText()).replace(/\s+/g, ' ').trim();
+  if (result !== 'Number 6') throw new Error(`expected result "Number 6", got "${result}"`);
   // 2. refused
   await runCmd('vault:hello.txt | wordcount | upper');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=run]').length === 2 && document.querySelector('[data-testid=run] .badge').textContent !== 'checking');
