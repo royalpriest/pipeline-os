@@ -62,7 +62,7 @@ if (!video) {
     console.error(`expected the transcript to contain "${expected}"`);
     process.exit(1);
   }
-  console.log('\nOK: transcribe produced a transcript');
+  console.log('\nOK: the pipeline finished');
 })().catch((e) => {
   console.error(e);
   process.exit(1);
