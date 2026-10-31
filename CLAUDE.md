@@ -60,6 +60,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /sleep         # Phase 0 dummy: Text → Text after a delay (for testing kill)
   /transcribe    # Phase 1: Video → Transcript (mp4box + WebCodecs, Whisper via transformers.js)
   /highlights    # Phase 1: Transcript → Highlight[] (text heuristics, no model)
+  /cut-shorts    # Phase 1: Highlight[] → Clip[] (reads the source Video; WebCodecs via Mediabunny)
 ```
 
 ## Key formats
@@ -123,6 +124,10 @@ interface VaultItem {
 | app → kernel | `error { message }` | Fail the step |
 | app → kernel | `request-asset { name }` | Ask for one of the manifest's assets |
 | kernel → app | `asset { name, blob \| error }` | The requested asset, or why not |
+| app → kernel | `request-item { itemType }` | Read the nearest item of that type in the input's lineage (type must be in `permissions.read`) |
+| kernel → app | `item { itemType, item, blob? \| error }` | The item (and its file), or why not; it becomes a parent of the output |
+
+Files inside JSON items: apps send and receive them as `blob` fields (Blobs); the vault stores `blobRef` paths instead and the kernel converts both ways.
 | kernel → app | `kill` | Stop the run |
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
@@ -153,7 +158,7 @@ Validate every message against a schema. Drop unknown or malformed messages and 
 Phase 0 is done.
 
 ## Current phase: Phase 1, MVP (Stream to Shorts)
-Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shorts` (ffmpeg.wasm), `caption`, `export`. Plus the family-tree view. Gate: a 30-minute video becomes 5 captioned clips on a laptop.
+Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shorts` (WebCodecs), `caption`, `export`. Plus the family-tree view. Gate: a 30-minute video becomes 5 captioned clips on a laptop.
 
 ### Tasks
 - [x] Kernel-managed assets (`pipe.json` `assets`, verified + cached in OPFS) and an idle timeout instead of a wall-clock limit
@@ -165,7 +170,10 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [ ] Backpressure between steps
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
 - [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
-- [ ] `cut-shorts`, `caption`, `export`
+- [x] Lineage-scoped reads (`request-item`, `app.readItem(type)`) and files inside JSON items (`blob` ↔ `blobRef`)
+- [x] `cut-shorts`: Highlight[] → Clip[] with `--aspect 9:16|1:1|16:9`, `--fit cover|contain`, `--pad`. WebCodecs via Mediabunny (not ffmpeg.wasm: hardware encoders, no 30 MB download, no nested worker). H.264 + AAC where the browser can encode it, else Opus
+- [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
+- [ ] `caption`, `export`
 - [ ] Family-tree view
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.

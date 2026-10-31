@@ -1,0 +1,17 @@
+{
+  "id": "cut-shorts",
+  "version": "1.0.0",
+  "name": "Cut shorts",
+  "description": "Cuts each highlight out of the source video and reframes it for Shorts, Reels and TikTok.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Highlight[]",
+  "output": "Clip[]",
+  "options": {
+    "aspect": { "type": "enum", "values": ["9:16", "1:1", "16:9"], "default": "9:16", "description": "Frame shape" },
+    "fit": { "type": "enum", "values": ["cover", "contain"], "default": "cover", "description": "cover crops the centre to fill the frame; contain keeps the whole picture with bars" },
+    "pad": { "type": "number", "default": 0.3, "min": 0, "max": 5, "description": "Seconds added before and after each highlight so words aren't cut off" }
+  },
+  "permissions": { "read": ["Video"], "network": false, "maxMemoryMB": 2048 },
+  "runs": "local"
+}

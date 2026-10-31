@@ -72,7 +72,11 @@ export default defineConfig({
   // finds them on the first transcribe run, re-optimises and reloads the
   // page, losing the run.
   optimizeDeps: {
-    include: ['@pipeline-os/app-transcribe > @huggingface/transformers', '@pipeline-os/app-transcribe > mp4box'],
+    include: [
+      '@pipeline-os/app-transcribe > @huggingface/transformers',
+      '@pipeline-os/app-transcribe > mp4box',
+      '@pipeline-os/app-cut-shorts > mediabunny',
+    ],
   },
   server: { fs: { allow: ['../..'] } },
 });

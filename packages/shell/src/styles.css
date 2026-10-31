@@ -279,3 +279,35 @@ code {
   font-size: 12px;
   margin-right: 8px;
 }
+
+.clips ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.clips li {
+  width: 180px;
+  font-size: 12px;
+}
+
+.clips video,
+.clips .clip-placeholder {
+  width: 180px;
+  aspect-ratio: 9 / 16;
+  background: #000;
+  border-radius: 6px;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.clips time {
+  color: var(--muted);
+}
+
+.clips a {
+  color: var(--accent);
+}
