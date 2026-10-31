@@ -2,7 +2,7 @@ import { formatIssues, parseAppMessage, type TypeCatalogue, type VaultItem } fro
 import type { Vault } from '@pipeline-os/vault';
 import type { PermissionManager } from './permissions.ts';
 import { isTerminal, type ProcessStatus, type ProcessTable } from './process.ts';
-import type { AssetStore } from './assets.ts';
+import type { AssetProgress, AssetStore } from './assets.ts';
 import type { Plan, PlannedApp } from './registry.ts';
 import type { AppHandle, Launcher } from './sandbox/host.ts';
 
@@ -280,6 +280,8 @@ export class Runtime {
           return;
         case 'error':
           return fail(msg.message);
+        case 'request-asset':
+          return void serveAsset(msg.name);
         case 'output': {
           if (state !== 'running')
             return processes.log(runId, { kind: 'dropped', message: `output before ready` });
@@ -343,6 +345,37 @@ export class Runtime {
       }
     };
 
+    // Reports download progress in ps and keeps the idle timer quiet.
+    const downloadProgress = () => {
+      let lastPct = -1;
+      return ({ loaded, total, current }: AssetProgress) => {
+        touch();
+        const pct = total ? Math.floor((loaded / total) * 100) : 100;
+        if (pct === lastPct) return;
+        lastPct = pct;
+        processes.update(runId, { progress: { pct, note: `loading ${current ?? 'assets'} (${mb(loaded)} / ${mb(total)} MB)` } });
+      };
+    };
+
+    // An app may ask for any asset its manifest lists, and nothing else.
+    const serveAsset = async (name: string) => {
+      const asset = Object.hasOwn(m.assets ?? {}, name) ? m.assets?.[name] : undefined;
+      if (!asset) {
+        processes.log(runId, { kind: 'dropped', message: `request for unknown asset "${name}"` });
+        handle?.post({ type: 'asset', name, error: `${m.id} has no asset named "${name}"` });
+        return;
+      }
+      try {
+        const blob = await this.#d.assets.getAll({ [name]: asset }, { signal: abort.signal, onProgress: downloadProgress() });
+        if (state === 'over') return;
+        processes.log(runId, { kind: 'read', message: `asset ready: ${name}` });
+        handle?.post({ type: 'asset', name, blob: blob[name] as Blob });
+      } catch (err) {
+        if (state === 'over') return;
+        handle?.post({ type: 'asset', name, error: err instanceof Error ? err.message : String(err) });
+      }
+    };
+
     const launch = (assets: Record<string, Blob> | undefined) => {
       if (state === 'over') return;
       try {
@@ -359,23 +392,12 @@ export class Runtime {
 
     // Assets are fetched and verified on this side of the sandbox, then
     // handed over as Blobs: the app never needs the network.
-    const wanted = m.assets ?? {};
+    const wanted = Object.fromEntries(Object.entries(m.assets ?? {}).filter(([, a]) => a.load !== 'request'));
     if (!Object.keys(wanted).length) {
       launch(undefined);
     } else {
-      let lastPct = -1;
       this.#d.assets
-        .getAll(wanted, {
-          signal: abort.signal,
-          onProgress: ({ loaded, total, current }) => {
-            touch();
-            const pct = total ? Math.floor((loaded / total) * 100) : 100;
-            if (pct === lastPct) return;
-            lastPct = pct;
-            const note = `loading ${current ?? 'assets'} (${mb(loaded)} / ${mb(total)} MB)`;
-            processes.update(runId, { progress: { pct, note } });
-          },
-        })
+        .getAll(wanted, { signal: abort.signal, onProgress: downloadProgress() })
         .then(
           (assets) => {
             processes.log(runId, { kind: 'read', message: `assets ready: ${Object.keys(assets).join(', ')}` });

@@ -180,6 +180,13 @@
           "bytes": {
             "type": "integer",
             "minimum": 0
+          },
+          "load": {
+            "type": "string",
+            "enum": [
+              "init",
+              "request"
+            ]
           }
         },
         "required": [
