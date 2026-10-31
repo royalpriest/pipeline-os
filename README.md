@@ -26,7 +26,7 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
-You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe`. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
+You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5`. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
 
 `node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
 
@@ -46,6 +46,7 @@ apps/
   wordcount/ Text → Number
   sleep/     Text → Text after --ms (for ps and kill)
   transcribe/ Video → Transcript: mp4box + WebCodecs for audio, Whisper (transformers.js) for text
+  highlights/ Transcript → Highlight[]: the best moments for short clips
 ```
 
 ## How a run works
@@ -54,6 +55,22 @@ apps/
 2. The registry checks the whole pipeline before anything starts: the source exists, each app@range resolves, options match the manifest, permissions are granted, and every step's input type matches the previous output. It returns every error at once.
 3. The runtime starts every step as a worker at once and streams chunks between them. Each output chunk is checked against the declared type. When a step finishes, its output goes to the vault with `parents` (its input item) and `producedBy` (app, version, runId).
 4. The first failure, timeout or kill stops the rest of the pipeline.
+
+## Highlights
+
+`highlights --top 5 --min 15 --max 60` scores every run of consecutive transcript segments between `--min` and `--max` seconds and returns the best `--top` that don't overlap, best first, each with a 0–1 score and a title taken from its opening sentence. It works from the text alone, so it's instant and needs no download. The score combines:
+
+| Signal | Weight | What it looks for |
+|---|---|---|
+| hook | 0.20 | Opens with a question, a "here's why"-style phrase or a number |
+| specific | 0.20 | Vocabulary that is rare in the rest of the video |
+| complete | 0.20 | Starts at a sentence start, ends at a sentence end |
+| emphasis | 0.15 | Exclamations and intensifiers ("massive", "never") |
+| length | 0.10 | 20–45 s (narrowed to your `--min`/`--max`): room for a setup and a payoff |
+| clean | 0.10 | Few fillers ("um", "you know"), no repetition loops |
+| pace | 0.05 | About 2.5–3.5 words per second |
+
+It is a first version, tuned on synthetic transcripts; expect to adjust the weights against real videos.
 
 ## Assets
 

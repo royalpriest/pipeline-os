@@ -59,6 +59,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /wordcount     # Phase 0 dummy: Text → Number
   /sleep         # Phase 0 dummy: Text → Text after a delay (for testing kill)
   /transcribe    # Phase 1: Video → Transcript (mp4box + WebCodecs, Whisper via transformers.js)
+  /highlights    # Phase 1: Transcript → Highlight[] (text heuristics, no model)
 ```
 
 ## Key formats
@@ -162,7 +163,9 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [ ] Random-access reads of vault Blobs for apps, so long recordings don't sit in memory
 - [ ] Backpressure between steps
-- [ ] `highlights`, `cut-shorts`, `caption`, `export`
+- [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
+- [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
+- [ ] `cut-shorts`, `caption`, `export`
 - [ ] Family-tree view
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
