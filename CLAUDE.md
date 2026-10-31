@@ -126,7 +126,6 @@ interface VaultItem {
 | kernel → app | `asset { name, blob \| error }` | The requested asset, or why not |
 | app → kernel | `request-item { itemType }` | Read the nearest item of that type in the input's lineage (type must be in `permissions.read`) |
 | kernel → app | `item { itemType, item, blob? \| error }` | The item (and its file), or why not; it becomes a parent of the output |
-
 | kernel → app | `kill` | Stop the run |
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
