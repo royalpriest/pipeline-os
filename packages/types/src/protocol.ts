@@ -1,4 +1,4 @@
-import { boolean, literal, number, object, record, string, tagged, unknown, type Infer, type Issue, type Result } from './schema.ts';
+import { blob, boolean, literal, number, object, record, string, tagged, unknown, type Infer, type Issue, type Result } from './schema.ts';
 import { PermissionsSchema } from './manifest.ts';
 
 /**
@@ -14,7 +14,9 @@ export const InitMessage = object({
   runId: string({ minLength: 1 }),
   options: record(unknown()),
   permissions: PermissionsSchema,
-});
+  /** The manifest's assets, by name, verified and cached by the kernel. */
+  assets: record(blob()),
+}, { optional: ['assets'] });
 export const InputMessage = object({ type: literal('input'), chunk: unknown(), done: boolean() }, { optional: ['chunk'] });
 export const KillMessage = object({ type: literal('kill') });
 

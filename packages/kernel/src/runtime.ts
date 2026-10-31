@@ -2,13 +2,19 @@ import { formatIssues, parseAppMessage, type TypeCatalogue, type VaultItem } fro
 import type { Vault } from '@pipeline-os/vault';
 import type { PermissionManager } from './permissions.ts';
 import { isTerminal, type ProcessStatus, type ProcessTable } from './process.ts';
+import type { AssetStore } from './assets.ts';
 import type { Plan, PlannedApp } from './registry.ts';
 import type { AppHandle, Launcher } from './sandbox/host.ts';
 
 export interface RuntimeOptions {
-  /** Wall-clock limit per step, from launch to final output. Default 5 minutes. */
-  stepTimeoutMs?: number;
-  /** How long an app has to answer `init` with `ready`. Default 10 s. */
+  /**
+   * A step fails if it goes this long without sending anything (output,
+   * progress) and without its assets making download progress. Time spent
+   * waiting on upstream input doesn't count. Long jobs are fine as long as
+   * they report progress. Default 2 minutes.
+   */
+  idleTimeoutMs?: number;
+  /** How long an app has to answer `init` with `ready`, counted from launch (after assets). Default 10 s. */
   readyTimeoutMs?: number;
   /** After `kill`, how long the app gets to clean up before it is terminated. Default 100 ms. */
   killGraceMs?: number;
@@ -35,6 +41,7 @@ interface Deps {
   launcher: Launcher;
   catalogue: TypeCatalogue;
   permissions: PermissionManager;
+  assets: AssetStore;
   options?: RuntimeOptions;
 }
 
@@ -98,7 +105,7 @@ export class Runtime {
   constructor(deps: Deps) {
     this.#d = deps;
     this.#opts = {
-      stepTimeoutMs: 5 * 60_000,
+      idleTimeoutMs: 2 * 60_000,
       readyTimeoutMs: 10_000,
       sourceChunkSize: 64 * 1024,
       killGraceMs: 100,
@@ -192,6 +199,9 @@ export class Runtime {
     let chunksIn = 0;
     let chunksOut = 0;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    // Cancels asset downloads when the step ends early.
+    const abort = new AbortController();
 
     let resolveStored!: (item: VaultItem) => void;
     let rejectStored!: (err: unknown) => void;
@@ -202,6 +212,8 @@ export class Runtime {
       if (state === 'over') return;
       state = 'over';
       timers.forEach(clearTimeout);
+      clearTimeout(idle);
+      abort.abort();
       if (handle && failure && failure.status !== 'failed') {
         // Tell the app, give it a moment, then cut it off regardless. The
         // kernel already ignores anything it sends from here on.
@@ -223,18 +235,19 @@ export class Runtime {
       finish(status, new StepFailure(message, status));
 
     processes.onKill(runId, () => fail('killed by user', 'killed'));
-    timers.push(
-      setTimeout(() => fail(`timed out after ${fmtMs(this.#opts.stepTimeoutMs)}`), this.#opts.stepTimeoutMs),
-      setTimeout(() => state === 'starting' && fail(`did not answer init within ${fmtMs(this.#opts.readyTimeoutMs)}`), this.#opts.readyTimeoutMs),
-    );
+    // While input is still streaming in, a quiet step is just waiting on its
+    // upstream, which has its own idle timer; the clock runs only before
+    // input starts and after it ends.
+    let feeding = false;
+    const touch = () => {
+      if (state === 'over') return;
+      clearTimeout(idle);
+      if (feeding) return;
+      idle = setTimeout(() => fail(`no progress for ${fmtMs(this.#opts.idleTimeoutMs)}`), this.#opts.idleTimeoutMs);
+    };
+    touch();
 
     const effective = permissions.effective(m);
-    try {
-      handle = launcher(app.entry, { runId, network: effective.network });
-    } catch (err) {
-      queueMicrotask(() => fail(`could not start: ${err instanceof Error ? err.message : String(err)}`));
-      return { stage: { out, stored }, stop: (f) => finish(f.status, f) };
-    }
 
     const store = async () => {
       // A step can finish before its upstream does (think `head`); its
@@ -246,14 +259,14 @@ export class Runtime {
       return item;
     };
 
-    handle.onCrash((message) => fail(`crashed: ${message}`));
-    handle.onMessage((data) => {
+    const onMessage = (data: unknown) => {
       if (state === 'over') return;
       const parsed = parseAppMessage(data);
       if (!parsed.ok) {
         processes.log(runId, { kind: 'dropped', message: `malformed message: ${formatIssues(parsed.issues)}` });
         return;
       }
+      touch();
       const msg = parsed.value;
       switch (msg.type) {
         case 'ready':
@@ -298,7 +311,7 @@ export class Runtime {
           return;
         }
       }
-    });
+    };
 
     const pump = async () => {
       upstream.stored.then(
@@ -308,6 +321,8 @@ export class Runtime {
         },
         () => undefined,
       );
+      feeding = true;
+      clearTimeout(idle);
       try {
         for await (const chunk of upstream.out) {
           if (state !== 'running') return;
@@ -319,6 +334,8 @@ export class Runtime {
         if (state === 'running') {
           handle?.post({ type: 'input', done: true });
           processes.update(runId, { chunksIn });
+          feeding = false;
+          touch();
         }
       } catch (err) {
         // Upstream failed; its failure has already stopped the pipeline.
@@ -326,7 +343,49 @@ export class Runtime {
       }
     };
 
-    handle.post({ type: 'init', runId, options: app.options, permissions: effective });
+    const launch = (assets: Record<string, Blob> | undefined) => {
+      if (state === 'over') return;
+      try {
+        handle = launcher(app.entry, { runId, network: effective.network });
+      } catch (err) {
+        return fail(`could not start: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const ready = this.#opts.readyTimeoutMs;
+      timers.push(setTimeout(() => state === 'starting' && fail(`did not answer init within ${fmtMs(ready)}`), ready));
+      handle.onCrash((message) => fail(`crashed: ${message}`));
+      handle.onMessage(onMessage);
+      handle.post({ type: 'init', runId, options: app.options, permissions: effective, ...(assets && { assets }) });
+    };
+
+    // Assets are fetched and verified on this side of the sandbox, then
+    // handed over as Blobs: the app never needs the network.
+    const wanted = m.assets ?? {};
+    if (!Object.keys(wanted).length) {
+      launch(undefined);
+    } else {
+      let lastPct = -1;
+      this.#d.assets
+        .getAll(wanted, {
+          signal: abort.signal,
+          onProgress: ({ loaded, total, current }) => {
+            touch();
+            const pct = total ? Math.floor((loaded / total) * 100) : 100;
+            if (pct === lastPct) return;
+            lastPct = pct;
+            const note = `loading ${current ?? 'assets'} (${mb(loaded)} / ${mb(total)} MB)`;
+            processes.update(runId, { progress: { pct, note } });
+          },
+        })
+        .then(
+          (assets) => {
+            processes.log(runId, { kind: 'read', message: `assets ready: ${Object.keys(assets).join(', ')}` });
+            launch(assets);
+          },
+          (err: unknown) => {
+            if (!abort.signal.aborted) fail(`could not load assets: ${err instanceof Error ? err.message : String(err)}`);
+          },
+        );
+    }
 
     return {
       stage: { out, stored },
@@ -358,6 +417,8 @@ export class Runtime {
 }
 
 const stepNo = (app: PlannedApp) => app.index + 1;
+
+const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 
 function fmtMs(ms: number): string {
   return ms >= 1000 ? `${ms / 1000}s` : `${ms}ms`;

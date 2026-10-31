@@ -1,5 +1,6 @@
 import { defaultCatalogue, type Pipeline, type TypeCatalogue } from '@pipeline-os/types';
 import type { Vault } from '@pipeline-os/vault';
+import { AssetStore } from './assets.ts';
 import { ParseError, parsePipeline } from './parse.ts';
 import { PermissionManager } from './permissions.ts';
 import { ProcessTable } from './process.ts';
@@ -14,6 +15,7 @@ export interface KernelOptions extends RuntimeOptions {
   registry?: Registry;
   permissions?: PermissionManager;
   processes?: ProcessTable;
+  assets?: AssetStore;
 }
 
 export type StartResult =
@@ -29,6 +31,7 @@ export class Kernel {
   readonly registry: Registry;
   readonly permissions: PermissionManager;
   readonly processes: ProcessTable;
+  readonly assets: AssetStore;
   readonly #runtime: Runtime;
 
   constructor(opts: KernelOptions) {
@@ -37,12 +40,14 @@ export class Kernel {
     this.registry = opts.registry ?? new Registry(this.catalogue);
     this.permissions = opts.permissions ?? new PermissionManager(this.catalogue);
     this.processes = opts.processes ?? new ProcessTable();
+    this.assets = opts.assets ?? new AssetStore(this.vault.blobs);
     this.#runtime = new Runtime({
       vault: this.vault,
       processes: this.processes,
       launcher: opts.launcher,
       catalogue: this.catalogue,
       permissions: this.permissions,
+      assets: this.assets,
       options: opts,
     });
   }
