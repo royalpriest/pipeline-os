@@ -53,8 +53,14 @@ export function App() {
   }
 
   async function upload(files: FileList | null) {
-    for (const f of files ?? []) await vault.put({ type: 'Text', name: f.name, data: await f.text() });
+    for (const f of files ?? []) {
+      // Videos stream into blob storage (OPFS); text is small enough for IndexedDB.
+      if (isVideo(f)) await vault.putBlob({ type: 'Video', name: f.name }, f);
+      else await vault.put({ type: 'Text', name: f.name, data: await f.text() });
+    }
     refreshVault();
+    const video = [...(files ?? [])].find(isVideo);
+    if (video) setCommand(`vault:${quote(video.name)} | transcribe`);
   }
 
   return (
@@ -116,13 +122,39 @@ function RunView({ run }: { run: Run }) {
       )}
       {run.result && (
         <>
-          <div className="result" data-testid="result">
-            <span className="type">{run.result.type}</span> {preview(run.result, 400)}
-          </div>
+          {run.result.type === 'Transcript' ? (
+            <TranscriptView item={run.result} />
+          ) : (
+            <div className="result" data-testid="result">
+              <span className="type">{run.result.type}</span> {preview(run.result, 400)}
+            </div>
+          )}
           {run.lineage && <LineageView lineage={run.lineage} />}
         </>
       )}
     </article>
+  );
+}
+
+interface Segment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function TranscriptView({ item }: { item: VaultItem }) {
+  const segments = ((item.data as { segments?: Segment[] } | undefined)?.segments ?? []) as Segment[];
+  return (
+    <div className="result transcript" data-testid="result">
+      <span className="type">Transcript</span> {segments.length} segments
+      <ol>
+        {segments.map((s, i) => (
+          <li key={i}>
+            <time>{clock(s.start)}</time> {s.text}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -213,7 +245,7 @@ function VaultList({ items, onUpload }: { items: VaultItem[]; onUpload: (f: File
     <section aria-label="Vault">
       <h2>vault</h2>
       <label className="upload">
-        Add text files <input type="file" accept="text/*,.txt,.md" multiple onChange={(e) => onUpload(e.target.files)} />
+        Add text or video files <input type="file" accept="text/*,.txt,.md,video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple onChange={(e) => onUpload(e.target.files)} />
       </label>
       <ul className="vault">
         {items.slice(0, 30).map((i) => (
@@ -228,8 +260,20 @@ function VaultList({ items, onUpload }: { items: VaultItem[]; onUpload: (f: File
   );
 }
 
+const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(f.name);
+const quote = (name: string) => (/^[^\s|"']+$/.test(name) ? name : JSON.stringify(name));
+
+function clock(sec: number): string {
+  const m = Math.floor(sec / 60);
+  return `${m}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+}
+
 function preview(item: VaultItem, max: number): string {
-  if (item.blobRef) return `[blob ${item.blobRef}]`;
+  if (item.blobRef) return `[${item.type.toLowerCase()} in blob storage]`;
+  if (item.type === 'Transcript') {
+    const text = ((item.data as { segments?: Segment[] }).segments ?? []).map((s) => s.text).join(' ');
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  }
   const s = typeof item.data === 'string' ? JSON.stringify(item.data) : JSON.stringify(item.data ?? null);
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }

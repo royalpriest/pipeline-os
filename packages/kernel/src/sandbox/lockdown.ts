@@ -47,11 +47,18 @@ function blocker(name: string): unknown {
   const fail = (): never => {
     throw new Error(`${name} is not available to Pipeline OS apps`);
   };
-  // Throws when called, constructed or touched. (A `function` target, so
-  // `new` reaches the construct trap.)
+  // Calling or constructing it throws, and so does calling anything on it
+  // (`caches.open()`, `indexedDB.open()`). Merely looking at it doesn't:
+  // libraries often feature-test or `.bind()` these at import time, and
+  // that must not stop an app that never uses them from loading.
   return new Proxy(function blocked() {}, {
     apply: fail,
     construct: fail,
-    get: (_t, prop) => (prop === Symbol.toPrimitive || prop === 'toString' ? () => `[blocked ${name}]` : fail()),
+    get: (target, prop) => {
+      if (prop === Symbol.toPrimitive || prop === 'toString') return () => `[blocked ${name}]`;
+      if (prop === 'bind') return () => blocker(name);
+      if (prop === 'prototype' || prop === 'name' || prop === 'length') return Reflect.get(target, prop);
+      return blocker(`${name}.${String(prop)}`);
+    },
   });
 }

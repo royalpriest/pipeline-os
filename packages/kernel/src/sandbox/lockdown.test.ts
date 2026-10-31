@@ -33,8 +33,10 @@ describe('lockdown', () => {
     expect(() => (scope.fetch as () => void)()).toThrow('fetch is not available to Pipeline OS apps');
     expect(() => (Object.getPrototypeOf(scope) as { fetch: () => void }).fetch()).toThrow(/not available/);
     expect(() => new (scope.WebSocket as new () => unknown)()).toThrow(/WebSocket is not available/);
-    expect(() => (scope.indexedDB as { open: unknown }).open).toThrow(/indexedDB is not available/);
-    expect(() => (scope.navigator as { storage: { getDirectory: unknown } }).storage.getDirectory).toThrow(/storage is not available/);
+    expect(() => (scope.indexedDB as { open: () => void }).open()).toThrow(/indexedDB.open is not available/);
+    expect(() => (scope.navigator as { storage: { getDirectory: () => void } }).storage.getDirectory()).toThrow(
+      /storage.getDirectory is not available/,
+    );
     expect(scope.setTimeout).toBe(setTimeout);
   });
 
@@ -50,6 +52,16 @@ describe('lockdown', () => {
     const scope = fakeScope();
     lockdown(scope, { network: true });
     expect((scope.fetch as () => string)()).toBe('network!');
-    expect(() => (scope.indexedDB as { open: unknown }).open).toThrow(/not available/);
+    expect(() => (scope.indexedDB as { open: () => void }).open()).toThrow(/not available/);
+  });
+
+  it('lets code look at blocked APIs without throwing, so feature tests and .bind() at import are fine', () => {
+    const scope = fakeScope();
+    lockdown(scope, { network: false });
+    const fetch = scope.fetch as typeof globalThis.fetch;
+    expect(typeof fetch).toBe('function');
+    const bound = fetch.bind(scope);
+    expect(() => bound('/')).toThrow(/fetch is not available/);
+    expect(String(fetch)).toBe('[blocked fetch]');
   });
 });

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@pipeline-os/app-sleep": "workspace:*",
+    "@pipeline-os/app-transcribe": "workspace:*",
     "@pipeline-os/app-upper": "workspace:*",
     "@pipeline-os/app-wordcount": "workspace:*",
     "@pipeline-os/kernel": "workspace:*",

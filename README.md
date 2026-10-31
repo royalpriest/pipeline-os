@@ -6,7 +6,7 @@ Unix pipes for web apps. Small, sandboxed apps declare a typed input and output,
 vault:hello.txt | upper | wordcount
 ```
 
-This repo is at **Phase 0, kernel**: two dummy apps pipe a text file end to end through the real kernel, in web workers, with lineage recorded. See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
+Phase 0 (the kernel) is done. **Phase 1** has started: `transcribe` turns a video into a timed transcript with Whisper, on your device. See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
 
 ## Run it
 
@@ -26,7 +26,9 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
-You can add your own text files to the vault from the panel on the right.
+You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe`. The first run downloads about 106 MB (Whisper base.en and the ONNX Runtime), checks it and caches it on the device; later runs start straight away.
+
+`node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model).
 
 `node scripts/smoke-e2e.cjs http://localhost:5173/` checks the same three things in Chromium (it needs Playwright installed where Node can find it).
 
@@ -43,6 +45,7 @@ apps/
   upper/     Text → Text
   wordcount/ Text → Number
   sleep/     Text → Text after --ms (for ps and kill)
+  transcribe/ Video → Transcript: mp4box + WebCodecs for audio, Whisper (transformers.js) for text
 ```
 
 ## How a run works
@@ -51,6 +54,20 @@ apps/
 2. The registry checks the whole pipeline before anything starts: the source exists, each app@range resolves, options match the manifest, permissions are granted, and every step's input type matches the previous output. It returns every error at once.
 3. The runtime starts every step as a worker at once and streams chunks between them. Each output chunk is checked against the declared type. When a step finishes, its output goes to the vault with `parents` (its input item) and `producedBy` (app, version, runId).
 4. The first failure, timeout or kill stops the rest of the pipeline.
+
+## Assets
+
+Apps that need big files (model weights, a WASM runtime) list them in `pipe.json`:
+
+```json
+"assets": {
+  "onnx/encoder_model_quantized.onnx": { "url": "https://huggingface.co/…/resolve/<commit>/onnx/encoder_model_quantized.onnx", "sha256": "6e80…", "bytes": 23201320 }
+}
+```
+
+The kernel downloads them, refuses anything whose size or SHA-256 doesn't match, caches them in OPFS by hash, and passes them to the app as Blobs in `init` (`app.assets`). Apps never get network access to fetch them themselves. Download progress shows in `ps`, and killing the step cancels the download. Files that ship with the shell use same-origin URLs: the ONNX Runtime WASM is served from `/vendor/onnxruntime-web@<version>/`.
+
+For transcribe, `pnpm --filter @pipeline-os/app-transcribe assets` rewrites the pins. Run it after changing the model, its revision or the transformers.js version; a test fails if they drift.
 
 ## Writing an app
 
@@ -72,13 +89,15 @@ Each app runs in its own module worker. Before the app's code loads, the kernel'
 
 - removes network APIs (fetch, XHR, WebSocket, EventSource, WebTransport, importScripts), on the global and its prototypes, unless the user granted network to that app;
 - always removes direct storage (IndexedDB, Cache Storage, OPFS) and channels to other contexts (BroadcastChannel, nested workers), so apps can only talk to the kernel;
-- runs under a worker CSP of `default-src 'none'; script-src 'self'`, which also blocks `import()` from other origins. The Vite dev and preview servers send this header; **production hosting must send it for `assets/sandbox.worker-*.js`**.
+- runs under a worker CSP of `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'`, which also blocks `import()` from other origins and `eval`, while allowing WebAssembly. The Vite dev and preview servers send this header; **production hosting must send it for `assets/sandbox.worker-*.js`**.
 
 What it does not do yet: apps share the shell's origin, so a malicious app could still `import()` another same-origin script. A separate origin per app (or iframes with `sandbox`) is the fix before third-party apps. `maxMemoryMB` is recorded but browsers cannot enforce it for workers.
 
-## Known limits (Phase 0)
+## Known limits
 
-- No backpressure between steps yet; Phase 1 needs a high-water mark for video.
+- No backpressure between steps yet; a high-water mark is needed for video.
+- transcribe reads MP4/MOV with AAC, Opus, MP3 or FLAC audio. Most recorders write the MP4 index at the end of the file, so the whole video is held in memory while its audio is extracted; very long streams need the app to read the vault Blob with random access instead (a kernel change).
+- transcribe runs Whisper base.en (English) on the CPU with one thread: about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU is the next step for the Phase 1 gate.
 - Pipelines are linear: one source, one input per step.
 - Apps cannot read extra vault items yet, so `permissions.read` is validated but has nothing to grant.
 - iframe apps and cloud steps are refused by the registry.
