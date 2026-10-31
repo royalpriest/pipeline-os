@@ -1,5 +1,6 @@
 export * from './kernel.ts';
 export * from './registry.ts';
+export * from './assets.ts';
 export * from './runtime.ts';
 export * from './process.ts';
 export * from './permissions.ts';

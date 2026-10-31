@@ -45,6 +45,21 @@ export const PermissionsSchema = object(
 );
 export type Permissions = Infer<typeof PermissionsSchema>;
 
+export const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * A file the app needs (model weights, a WASM runtime). The kernel downloads
+ * it, checks the hash, caches it on the device and hands it to the app as a
+ * Blob in `init`; apps themselves never touch the network. `url` may be
+ * absolute or a same-origin path.
+ */
+export const AssetSchema = object({
+  url: string({ minLength: 1 }),
+  sha256: string({ pattern: SHA256 }),
+  bytes: number({ min: 0, integer: true }),
+});
+export type Asset = Infer<typeof AssetSchema>;
+
 export const ManifestSchema = object(
   {
     id: string({ pattern: APP_ID }),
@@ -58,7 +73,8 @@ export const ManifestSchema = object(
     options: record(OptionDefSchema),
     permissions: PermissionsSchema,
     runs: enumOf(['local', 'cloud']),
+    assets: record(AssetSchema),
   },
-  { optional: ['name', 'description', 'options'], description: 'Pipeline OS app manifest (pipe.json)' },
+  { optional: ['name', 'description', 'options', 'assets'], description: 'Pipeline OS app manifest (pipe.json)' },
 );
 export type Manifest = Infer<typeof ManifestSchema>;

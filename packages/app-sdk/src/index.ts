@@ -32,6 +32,8 @@ export interface App<In, Out> {
   readonly options: Readonly<Record<string, unknown>>;
   readonly runId: string;
   readonly permissions: Readonly<Permissions>;
+  /** The manifest's assets (model weights etc.), verified and cached by the kernel. */
+  readonly assets: Readonly<Record<string, Blob>>;
   /** Aborted when the kernel sends `kill`. Pass it to long waits. */
   readonly signal: AbortSignal;
 
@@ -128,6 +130,9 @@ export function connect<In = unknown, Out = unknown>(
     },
     get permissions() {
       return need().permissions;
+    },
+    get assets() {
+      return need().assets ?? {};
     },
     signal: abort.signal,
     onInit: (fn) => void handlers.init.push(fn),
