@@ -1,0 +1,12 @@
+{
+  "id": "upper",
+  "version": "1.0.0",
+  "name": "Upper",
+  "description": "Uppercases text.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Text",
+  "output": "Text",
+  "permissions": { "read": [], "network": false, "maxMemoryMB": 64 },
+  "runs": "local"
+}

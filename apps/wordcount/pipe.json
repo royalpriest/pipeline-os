@@ -1,0 +1,12 @@
+{
+  "id": "wordcount",
+  "version": "1.0.0",
+  "name": "Word count",
+  "description": "Counts whitespace-separated words.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Text",
+  "output": "Number",
+  "permissions": { "read": [], "network": false, "maxMemoryMB": 64 },
+  "runs": "local"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@pipeline-os/app-sleep",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/app.ts", "./pipe.json": "./pipe.json", "./worker": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": { "@pipeline-os/app-sdk": "workspace:*" }
+}

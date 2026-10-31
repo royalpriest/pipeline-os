@@ -1,0 +1,13 @@
+{
+  "id": "sleep",
+  "version": "1.0.0",
+  "name": "Sleep",
+  "description": "Passes text through after a delay. For testing ps and kill.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Text",
+  "output": "Text",
+  "options": { "ms": { "type": "number", "default": 10000, "min": 0, "max": 600000, "integer": true, "description": "Delay in milliseconds" } },
+  "permissions": { "read": [], "network": false, "maxMemoryMB": 64 },
+  "runs": "local"
+}
