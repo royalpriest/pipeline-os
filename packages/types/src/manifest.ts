@@ -50,14 +50,22 @@ export const SHA256 = /^[0-9a-f]{64}$/;
 /**
  * A file the app needs (model weights, a WASM runtime). The kernel downloads
  * it, checks the hash, caches it on the device and hands it to the app as a
- * Blob in `init`; apps themselves never touch the network. `url` may be
- * absolute or a same-origin path.
+ * Blob; apps themselves never touch the network. `url` may be absolute or a
+ * same-origin path.
+ *
+ * `load`: `init` (the default) assets arrive in the `init` message;
+ * `request` assets are fetched only when the app asks for them (e.g. GPU
+ * weights on a machine with a GPU), so nobody downloads files they won't use.
  */
-export const AssetSchema = object({
-  url: string({ minLength: 1 }),
-  sha256: string({ pattern: SHA256 }),
-  bytes: number({ min: 0, integer: true }),
-});
+export const AssetSchema = object(
+  {
+    url: string({ minLength: 1 }),
+    sha256: string({ pattern: SHA256 }),
+    bytes: number({ min: 0, integer: true }),
+    load: enumOf(['init', 'request']),
+  },
+  { optional: ['load'] },
+);
 export type Asset = Infer<typeof AssetSchema>;
 
 export const ManifestSchema = object(
