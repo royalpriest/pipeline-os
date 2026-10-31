@@ -83,6 +83,29 @@
         "type"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "asset"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blob": {
+          "description": "Blob (structured clone, not JSON)"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
     }
   ]
 }

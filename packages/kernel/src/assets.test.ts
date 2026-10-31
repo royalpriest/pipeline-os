@@ -125,3 +125,74 @@ describe('runtime: assets', () => {
     expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 });
+
+describe('runtime: on-request assets', () => {
+  it('downloads a request asset only when the app asks for it', async () => {
+    const fetch = fakeFetch(bytes);
+    const { kernel } = await testKernel({ fetch });
+    kernel.registry.register(assetApp({ gpu: { ...(await asset()), load: 'request' } }), {
+      kind: 'inline',
+      start: (port) => {
+        const app = connect<string, string>(port);
+        app.onEnd(async () => app.end(await (await app.asset('gpu')).text()));
+      },
+    });
+    const r = await kernel.run('vault:hello.txt | model-user');
+    expect(r.ok && 'output' in r && r.output.data).toBe('pretend these are model weights');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(kernel.ps()[0]?.log.some((l) => l.message === 'asset ready: gpu')).toBe(true);
+  });
+
+  it('does not fetch request assets the app never asks for', async () => {
+    const fetch = fakeFetch(bytes);
+    const { kernel } = await testKernel({ fetch });
+    kernel.registry.register(assetApp({ gpu: { ...(await asset()), load: 'request' } }), {
+      kind: 'inline',
+      start: (port) => {
+        const app = connect<string, string>(port);
+        app.onEnd(() => app.end('cpu path'));
+      },
+    });
+    const r = await kernel.run('vault:hello.txt | model-user');
+    expect(r.ok).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses names the manifest does not list, and reports failed downloads to the app', async () => {
+    const tampered = new Uint8Array(bytes);
+    tampered[0] = 0;
+    const { kernel } = await testKernel({ fetch: fakeFetch(tampered) });
+    kernel.registry.register(assetApp({ gpu: { ...(await asset()), load: 'request' } }), {
+      kind: 'inline',
+      start: (port) => {
+        const app = connect<string, string>(port);
+        app.onEnd(async () => {
+          const errors = await Promise.all(
+            ['https://evil.example/x', 'gpu'].map((n) => app.asset(n).then(() => 'ok', (e: Error) => e.message)),
+          );
+          app.end(errors.join(' | '));
+        });
+      },
+    });
+    const r = await kernel.run('vault:hello.txt | model-user');
+    expect(r.ok && 'output' in r && r.output.data).toMatch(
+      /^model-user has no asset named "https:\/\/evil.example\/x" \| gpu failed its integrity check/,
+    );
+    expect(kernel.ps()[0]?.log.some((l) => l.kind === 'dropped' && l.message.includes('unknown asset'))).toBe(true);
+  });
+
+  it('serves a second request from the cache', async () => {
+    const fetch = fakeFetch(bytes);
+    const { kernel } = await testKernel({ fetch });
+    kernel.registry.register(assetApp({ gpu: { ...(await asset()), load: 'request' } }), {
+      kind: 'inline',
+      start: (port) => {
+        const app = connect<string, string>(port);
+        app.onEnd(async () => app.end(String((await app.asset('gpu')).size)));
+      },
+    });
+    await kernel.run('vault:hello.txt | model-user');
+    await kernel.run('vault:hello.txt | model-user');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+});
