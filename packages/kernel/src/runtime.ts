@@ -3,6 +3,7 @@ import type { Vault } from '@pipeline-os/vault';
 import type { PermissionManager } from './permissions.ts';
 import { isTerminal, type ProcessStatus, type ProcessTable } from './process.ts';
 import type { AssetProgress, AssetStore } from './assets.ts';
+import { externalizeBlobs, internalizeBlobs } from './blob-fields.ts';
 import type { Plan, PlannedApp } from './registry.ts';
 import type { AppHandle, Launcher } from './sandbox/host.ts';
 
@@ -168,16 +169,17 @@ export class Runtime {
     void (async () => {
       const def = this.#d.catalogue.resolve(item.type);
       if (!def.ok) throw new Error(def.message);
+      const data = await internalizeBlobs(item.data, (path) => this.#d.vault.blobs.read(path));
       if (item.blobRef) {
         const blob = await this.#d.vault.readBlob(item);
         for (let at = 0; at < blob.size; at += size) ch.push(new Uint8Array(await blob.slice(at, at + size).arrayBuffer()));
       } else if (def.type.array) {
-        const arr = Array.isArray(item.data) ? item.data : [];
+        const arr = Array.isArray(data) ? data : [];
         for (let at = 0; at < arr.length; at += 100) ch.push(arr.slice(at, at + 100));
-      } else if (def.def.combine === 'concat' && typeof item.data === 'string') {
-        for (let at = 0; at < item.data.length; at += size) ch.push(item.data.slice(at, at + size));
-      } else if (item.data !== undefined) {
-        ch.push(item.data);
+      } else if (def.def.combine === 'concat' && typeof data === 'string') {
+        for (let at = 0; at < data.length; at += size) ch.push(data.slice(at, at + size));
+      } else if (data !== undefined) {
+        ch.push(data);
       }
       ch.close();
     })().catch((err: unknown) => ch.close(err instanceof Error ? err : new Error(String(err))));
@@ -253,7 +255,7 @@ export class Runtime {
       // A step can finish before its upstream does (think `head`); its
       // parent must be in the vault first, and must have succeeded.
       const parent = await upstream.stored;
-      const item = await this.#store(app, runId, parent, chunks);
+      const item = await this.#store(app, runId, [parent.id, ...[...extraParents].filter((id) => id !== parent.id)], chunks);
       processes.update(runId, { writes: [item.id] });
       processes.log(runId, { kind: 'write', message: `wrote ${item.type}`, itemId: item.id });
       return item;
@@ -282,6 +284,8 @@ export class Runtime {
           return fail(msg.message);
         case 'request-asset':
           return void serveAsset(msg.name);
+        case 'request-item':
+          return void serveItem(msg.itemType);
         case 'output': {
           if (state !== 'running')
             return processes.log(runId, { kind: 'dropped', message: `output before ready` });
@@ -318,7 +322,7 @@ export class Runtime {
     const pump = async () => {
       upstream.stored.then(
         (parent) => {
-          processes.update(runId, { reads: [parent.id] });
+          addRead(parent.id);
           processes.log(runId, { kind: 'read', message: `reading ${parent.type}`, itemId: parent.id });
         },
         () => undefined,
@@ -355,6 +359,47 @@ export class Runtime {
         lastPct = pct;
         processes.update(runId, { progress: { pct, note: `loading ${current ?? 'assets'} (${mb(loaded)} / ${mb(total)} MB)` } });
       };
+    };
+
+    // Items read beyond the piped input; they become parents of the output.
+    const extraParents = new Set<string>();
+    const addRead = (id: string) => {
+      const reads = processes.get(runId)?.reads ?? [];
+      if (!reads.includes(id)) processes.update(runId, { reads: [...reads, id] });
+    };
+
+    // An app may read the nearest item of a permitted type in its input's
+    // lineage (e.g. the Video its Highlights came from), and nothing else.
+    const serveItem = async (itemType: string) => {
+      const reply = (p: { item?: VaultItem; blob?: Blob; error?: string }) => {
+        if (state === 'over') return;
+        const item = p.item && {
+          id: p.item.id,
+          type: p.item.type,
+          createdAt: p.item.createdAt,
+          ...(p.item.name !== undefined && { name: p.item.name }),
+          ...(p.item.data !== undefined && { data: p.item.data }),
+        };
+        handle?.post({ type: 'item', itemType, ...(item && { item }), ...(p.blob && { blob: p.blob }), ...(p.error && { error: p.error }) });
+      };
+      if (!m.permissions.read.some((t) => catalogue.compatible(itemType, t))) {
+        processes.log(runId, { kind: 'dropped', message: `refused read of ${itemType}: not in permissions.read` });
+        return reply({ error: `${m.id} may not read ${itemType}: it is not in the manifest's permissions.read` });
+      }
+      try {
+        const input = await upstream.stored;
+        const { ancestors } = await this.#d.vault.lineage(input.id);
+        const found = [input, ...ancestors].find((i) => catalogue.compatible(i.type, itemType));
+        if (!found) return reply({ error: `there is no ${itemType} in the lineage of this step's input` });
+        const blob = found.blobRef ? await this.#d.vault.readBlob(found) : undefined;
+        const data = await internalizeBlobs(found.data, (path) => this.#d.vault.blobs.read(path));
+        extraParents.add(found.id);
+        addRead(found.id);
+        processes.log(runId, { kind: 'read', message: `read ${found.type}${found.name ? ` ${found.name}` : ''}`, itemId: found.id });
+        reply({ item: { ...found, ...(data !== undefined && { data }) }, ...(blob && { blob }) });
+      } catch (err) {
+        reply({ error: `could not read ${itemType}: ${err instanceof Error ? err.message : String(err)}` });
+      }
     };
 
     // An app may ask for any asset its manifest lists, and nothing else.
@@ -418,14 +463,15 @@ export class Runtime {
     };
   }
 
-  async #store(app: PlannedApp, runId: string, parent: VaultItem, chunks: unknown[]): Promise<VaultItem> {
+  async #store(app: PlannedApp, runId: string, parents: string[], chunks: unknown[]): Promise<VaultItem> {
     const { catalogue, vault } = this.#d;
     const m = app.entry.manifest;
     const r = catalogue.resolve(app.outputType);
     if (!r.ok) throw new Error(r.message);
     const base = {
+      id: crypto.randomUUID(),
       type: app.outputType,
-      parents: [parent.id],
+      parents,
       producedBy: { app: m.id, version: m.version, runId },
     };
     if (r.def.storage === 'blob') return vault.putBlob(base, new Blob(chunks as BlobPart[]));
@@ -434,7 +480,14 @@ export class Runtime {
     else if (r.def.combine === 'concat') data = (chunks as string[]).join('');
     else if (chunks.length === 1) data = chunks[0];
     else throw new Error(`${app.outputType} output must be exactly one chunk, got ${chunks.length}`);
-    return vault.put({ ...base, data });
+    // Files inside the output (e.g. each Clip's video) go to blob storage.
+    const ext = await externalizeBlobs(data, `blobs/${base.id}`, (path, blob) => vault.blobs.write(path, blob));
+    try {
+      return await vault.put({ ...base, data: ext.data });
+    } catch (err) {
+      await Promise.all(ext.written.map((path) => vault.blobs.delete(path).catch(() => undefined)));
+      throw err;
+    }
   }
 }
 

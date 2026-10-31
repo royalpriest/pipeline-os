@@ -25,6 +25,12 @@ export interface Endpoint {
   start?(): void;
 }
 
+export interface ReadItem {
+  item: { id: string; type: string; name?: string; data?: unknown; createdAt: number };
+  /** The item's file, for blob types such as Video. */
+  blob?: Blob;
+}
+
 type Handler<A extends unknown[]> = (...args: A) => void | Promise<void>;
 
 export interface App<In, Out> {
@@ -39,6 +45,12 @@ export interface App<In, Out> {
    * `request` assets are downloaded (once per device) when first asked for.
    */
   asset(name: string): Promise<Blob>;
+  /**
+   * The nearest item of `type` in this step's input lineage, e.g. the Video
+   * some Highlights were made from. The type must be in the manifest's
+   * `permissions.read`; the item becomes a parent of this step's output.
+   */
+  readItem(type: string): Promise<ReadItem>;
   /** Aborted when the kernel sends `kill`. Pass it to long waits. */
   readonly signal: AbortSignal;
 
@@ -67,6 +79,7 @@ export function connect<In = unknown, Out = unknown>(
   };
   const abort = new AbortController();
   const requested = new Map<string, { promise: Promise<Blob>; resolve: (b: Blob) => void; reject: (e: Error) => void }>();
+  const reads = new Map<string, { promise: Promise<ReadItem>; resolve: (r: ReadItem) => void; reject: (e: Error) => void }>();
   let init: InitMsg | undefined;
   let finished = false;
   let queue: Promise<void> = Promise.resolve();
@@ -124,9 +137,20 @@ export function connect<In = unknown, Out = unknown>(
         }
         return;
       }
+      case 'item': {
+        const waiting = reads.get(msg.itemType);
+        if (!waiting) return console.warn(`[app-sdk] dropped unrequested item "${msg.itemType}"`);
+        if (msg.item) waiting.resolve({ item: msg.item, ...(msg.blob && { blob: msg.blob }) });
+        else {
+          reads.delete(msg.itemType);
+          waiting.reject(new Error(msg.error ?? `could not read ${msg.itemType}`));
+        }
+        return;
+      }
       case 'kill':
         abort.abort();
         for (const r of requested.values()) r.reject(new Error('killed'));
+        for (const r of reads.values()) r.reject(new Error('killed'));
         for (const h of handlers.kill) h();
         return;
     }
@@ -162,6 +186,19 @@ export function connect<In = unknown, Out = unknown>(
         entry = { promise, resolve, reject };
         requested.set(name, entry);
         endpoint.postMessage({ type: 'request-asset', name } satisfies AppToKernel);
+      }
+      return entry.promise;
+    },
+    readItem(type) {
+      need();
+      let entry = reads.get(type);
+      if (!entry) {
+        let resolve!: (r: ReadItem) => void;
+        let reject!: (e: Error) => void;
+        const promise = new Promise<ReadItem>((res, rej) => ((resolve = res), (reject = rej)));
+        entry = { promise, resolve, reject };
+        reads.set(type, entry);
+        endpoint.postMessage({ type: 'request-item', itemType: type } satisfies AppToKernel);
       }
       return entry.promise;
     },

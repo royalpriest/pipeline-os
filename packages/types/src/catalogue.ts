@@ -1,4 +1,4 @@
-import { array, enumOf, number, object, string, type Issue, type Schema } from './schema.ts';
+import { array, blob, enumOf, number, object, string, type Issue, type Schema } from './schema.ts';
 
 /**
  * The shared type catalogue. Types are the product: two apps connect only if
@@ -87,7 +87,8 @@ export const catalogue: readonly TypeDef[] = [
   {
     name: 'Clip',
     version: 1,
-    description: 'A cut from a source video. `blobRef` points at the rendered file once it exists.',
+    description:
+      'A cut from a source video (`source` is its vault item id). Apps send and receive the rendered file as `blob`; the vault stores it as `blobRef`.',
     storage: 'json',
     value: object(
       {
@@ -95,9 +96,12 @@ export const catalogue: readonly TypeDef[] = [
         start: seconds,
         end: seconds,
         aspect: enumOf(['9:16', '1:1', '16:9']),
+        title: string(),
+        mime: string(),
+        blob: blob(),
         blobRef: string(),
       },
-      { optional: ['blobRef'] },
+      { optional: ['title', 'mime', 'blob', 'blobRef'] },
     ),
     combine: 'single',
   },
