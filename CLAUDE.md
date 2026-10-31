@@ -58,6 +58,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /upper         # Phase 0 dummy: Text → Text (uppercase)
   /wordcount     # Phase 0 dummy: Text → Number
   /sleep         # Phase 0 dummy: Text → Text after a delay (for testing kill)
+  /transcribe    # Phase 1: Video → Transcript (mp4box + WebCodecs, Whisper via transformers.js)
 ```
 
 ## Key formats
@@ -73,9 +74,12 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   "output": "Clip[]",
   "options": { "aspect": { "type": "enum", "values": ["9:16", "1:1"], "default": "9:16" } },
   "permissions": { "read": ["Video"], "network": false, "maxMemoryMB": 1024 },
-  "runs": "local"
+  "runs": "local",
+  "assets": { "model.onnx": { "url": "https://…", "sha256": "…", "bytes": 123 } }
 }
 ```
+
+`assets` are fetched by the kernel (never the app), verified against `sha256`, cached in OPFS and passed to the app as Blobs in `init`.
 
 **Pipeline file**
 ```json
@@ -110,7 +114,7 @@ interface VaultItem {
 
 | Direction | Message | Purpose |
 |---|---|---|
-| kernel → app | `init { runId, options, permissions }` | Start a run |
+| kernel → app | `init { runId, options, permissions, assets? }` | Start a run |
 | app → kernel | `ready` | Handshake done |
 | kernel → app | `input { chunk, done }` | Stream input |
 | app → kernel | `output { chunk, done }` | Stream output |
@@ -120,7 +124,7 @@ interface VaultItem {
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
 
-## Current phase: Phase 0, kernel
+## Phase 0, kernel (done)
 
 **Goal:** two dummy apps pipe a text file end to end through the real kernel, with lineage recorded.
 
@@ -143,8 +147,19 @@ Validate every message against a schema. Drop unknown or malformed messages and 
 - Killing a long-running step stops it and marks it `killed` in `ps`
 - Unit tests cover the registry, the runtime and the vault lineage
 
-## Next: Phase 1, MVP (Stream to Shorts)
+Phase 0 is done.
+
+## Current phase: Phase 1, MVP (Stream to Shorts)
 Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shorts` (ffmpeg.wasm), `caption`, `export`. Plus the family-tree view. Gate: a 30-minute video becomes 5 captioned clips on a laptop.
+
+### Tasks
+- [x] Kernel-managed assets (`pipe.json` `assets`, verified + cached in OPFS) and an idle timeout instead of a wall-clock limit
+- [x] `transcribe`: Video → Transcript with Whisper base.en (q8, WASM, one thread). MP4/MOV with AAC/Opus/MP3/FLAC
+- [ ] `transcribe` on WebGPU (needs fp16/fp32 weights as extra assets); CPU is ~2× real time, too slow for the gate
+- [ ] Random-access reads of vault Blobs for apps, so long recordings don't sit in memory
+- [ ] Backpressure between steps
+- [ ] `highlights`, `cut-shorts`, `caption`, `export`
+- [ ] Family-tree view
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
 
@@ -159,4 +174,6 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - No new dependencies without a one-line reason in the PR
 - Keep the kernel framework-free; React stays in `/shell`
 - Run `pnpm check` (typecheck, lint, tests) before pushing; `pnpm schemas` after changing a schema
+- `pnpm --filter @pipeline-os/app-transcribe assets` after changing the Whisper model or transformers.js version
+- Browser checks: `scripts/smoke-e2e.cjs` (CI) and `scripts/transcribe-e2e.cjs` (manual, downloads the model)
 - Owner's existing repos that may become apps later: `royalpriest/media-vault`, `royalpriest/Football-Injury-Risk`, `royalpriest/northstar-baseball`
