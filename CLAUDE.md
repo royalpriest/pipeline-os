@@ -127,10 +127,11 @@ interface VaultItem {
 | app → kernel | `request-item { itemType }` | Read the nearest item of that type in the input's lineage (type must be in `permissions.read`) |
 | kernel → app | `item { itemType, item, blob? \| error }` | The item (and its file), or why not; it becomes a parent of the output |
 
-Files inside JSON items: apps send and receive them as `blob` fields (Blobs); the vault stores `blobRef` paths instead and the kernel converts both ways.
 | kernel → app | `kill` | Stop the run |
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
+
+Files inside JSON items: apps send and receive them as `blob` fields (Blobs); the vault stores `blobRef` paths instead and the kernel converts both ways.
 
 ## Phase 0, kernel (done)
 
