@@ -97,6 +97,14 @@ export function enumOf<const T extends string>(values: readonly T[]): Schema<T> 
   };
 }
 
+/** A Blob (structured-cloned by reference across postMessage, so large files are cheap to hand over). */
+export function blob(): Schema<Blob> {
+  return {
+    check: (v, path, issues) => v instanceof Blob || fail(issues, path, `expected Blob, got ${describe(v)}`),
+    json: () => ({ description: 'Blob (structured clone, not JSON)' }),
+  };
+}
+
 /** Any JSON-compatible value (or structured-cloneable value, for chunks). */
 export function unknown(): Schema<unknown> {
   return { check: () => true, json: () => ({}) };
