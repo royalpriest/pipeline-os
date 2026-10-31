@@ -26,9 +26,9 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
-You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe`. The first run downloads about 106 MB (Whisper base.en and the ONNX Runtime), checks it and caches it on the device; later runs start straight away.
+You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe`. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
 
-`node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model).
+`node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
 
 `node scripts/smoke-e2e.cjs http://localhost:5173/` checks the same three things in Chromium (it needs Playwright installed where Node can find it).
 
@@ -65,7 +65,7 @@ Apps that need big files (model weights, a WASM runtime) list them in `pipe.json
 }
 ```
 
-The kernel downloads them, refuses anything whose size or SHA-256 doesn't match, caches them in OPFS by hash, and passes them to the app as Blobs in `init` (`app.assets`). Apps never get network access to fetch them themselves. Download progress shows in `ps`, and killing the step cancels the download. Files that ship with the shell use same-origin URLs: the ONNX Runtime WASM is served from `/vendor/onnxruntime-web@<version>/`.
+The kernel downloads them, refuses anything whose size or SHA-256 doesn't match, caches them in OPFS by hash, and passes them to the app as Blobs. By default they arrive in `init` (`app.assets`); assets marked `"load": "request"` are downloaded only when the app calls `app.asset(name)`, so a machine with a GPU never downloads the CPU weights and vice versa. An app can only ask for names its manifest lists. Apps never get network access to fetch them themselves. Download progress shows in `ps`, and killing the step cancels the download. Files that ship with the shell use same-origin URLs: the ONNX Runtime WASM is served from `/vendor/onnxruntime-web@<version>/`.
 
 For transcribe, `pnpm --filter @pipeline-os/app-transcribe assets` rewrites the pins. Run it after changing the model, its revision or the transformers.js version; a test fails if they drift.
 
@@ -97,7 +97,7 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 
 - No backpressure between steps yet; a high-water mark is needed for video.
 - transcribe reads MP4/MOV with AAC, Opus, MP3 or FLAC audio. Most recorders write the MP4 index at the end of the file, so the whole video is held in memory while its audio is extracted; very long streams need the app to read the vault Blob with random access instead (a kernel change).
-- transcribe runs Whisper base.en (English) on the CPU with one thread: about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU is the next step for the Phase 1 gate.
+- transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
 - Pipelines are linear: one source, one input per step.
 - Apps cannot read extra vault items yet, so `permissions.read` is validated but has nothing to grant.
 - iframe apps and cloud steps are refused by the registry.

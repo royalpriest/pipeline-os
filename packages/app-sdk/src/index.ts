@@ -32,8 +32,13 @@ export interface App<In, Out> {
   readonly options: Readonly<Record<string, unknown>>;
   readonly runId: string;
   readonly permissions: Readonly<Permissions>;
-  /** The manifest's assets (model weights etc.), verified and cached by the kernel. */
+  /** The manifest's `load: init` assets (model weights etc.), verified and cached by the kernel. */
   readonly assets: Readonly<Record<string, Blob>>;
+  /**
+   * Any asset the manifest lists, by name. `init` assets resolve at once;
+   * `request` assets are downloaded (once per device) when first asked for.
+   */
+  asset(name: string): Promise<Blob>;
   /** Aborted when the kernel sends `kill`. Pass it to long waits. */
   readonly signal: AbortSignal;
 
@@ -61,6 +66,7 @@ export function connect<In = unknown, Out = unknown>(
     kill: [] as (() => void)[],
   };
   const abort = new AbortController();
+  const requested = new Map<string, { promise: Promise<Blob>; resolve: (b: Blob) => void; reject: (e: Error) => void }>();
   let init: InitMsg | undefined;
   let finished = false;
   let queue: Promise<void> = Promise.resolve();
@@ -108,8 +114,19 @@ export function connect<In = unknown, Out = unknown>(
           if (msg.done) for (const h of handlers.end) await h();
         });
         return;
+      case 'asset': {
+        const waiting = requested.get(msg.name);
+        if (!waiting) return console.warn(`[app-sdk] dropped unrequested asset "${msg.name}"`);
+        if (msg.blob) waiting.resolve(msg.blob);
+        else {
+          requested.delete(msg.name); // let a later call retry
+          waiting.reject(new Error(msg.error ?? `asset "${msg.name}" is not available`));
+        }
+        return;
+      }
       case 'kill':
         abort.abort();
+        for (const r of requested.values()) r.reject(new Error('killed'));
         for (const h of handlers.kill) h();
         return;
     }
@@ -133,6 +150,20 @@ export function connect<In = unknown, Out = unknown>(
     },
     get assets() {
       return need().assets ?? {};
+    },
+    asset(name) {
+      const ready = need().assets?.[name];
+      if (ready) return Promise.resolve(ready);
+      let entry = requested.get(name);
+      if (!entry) {
+        let resolve!: (b: Blob) => void;
+        let reject!: (e: Error) => void;
+        const promise = new Promise<Blob>((res, rej) => ((resolve = res), (reject = rej)));
+        entry = { promise, resolve, reject };
+        requested.set(name, entry);
+        endpoint.postMessage({ type: 'request-asset', name } satisfies AppToKernel);
+      }
+      return entry.promise;
     },
     signal: abort.signal,
     onInit: (fn) => void handlers.init.push(fn),

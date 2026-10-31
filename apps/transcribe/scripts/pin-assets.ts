@@ -9,14 +9,21 @@ import { dirname, join } from 'node:path';
 
 export const MODEL = 'onnx-community/whisper-base.en';
 export const REVISION = '51eefc0af78b103839eda9e7e4f4186acc6517fe';
-const MODEL_FILES = [
-  'config.json',
-  'generation_config.json',
-  'preprocessor_config.json',
-  'tokenizer.json',
-  'tokenizer_config.json',
-  'onnx/encoder_model_quantized.onnx',
-  'onnx/decoder_model_merged_quantized.onnx',
+// Small files every run needs arrive with `init`. Weights are `request`:
+// the app asks for the set that fits the device, so a laptop with a GPU
+// never downloads the CPU weights, and the other way round.
+const MODEL_FILES: [string, 'init' | 'request'][] = [
+  ['config.json', 'init'],
+  ['generation_config.json', 'init'],
+  ['preprocessor_config.json', 'init'],
+  ['tokenizer.json', 'init'],
+  ['tokenizer_config.json', 'init'],
+  // CPU (WASM): 8-bit weights.
+  ['onnx/encoder_model_quantized.onnx', 'request'],
+  ['onnx/decoder_model_merged_quantized.onnx', 'request'],
+  // WebGPU: fp32 encoder, 4-bit decoder. Needs no shader-f16, so it runs on any adapter.
+  ['onnx/encoder_model.onnx', 'request'],
+  ['onnx/decoder_model_merged_q4.onnx', 'request'],
 ];
 export const ORT_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
 
@@ -28,15 +35,15 @@ const ortDist = dirname(require.resolve('onnxruntime-web'));
 const ortVersion = (JSON.parse(readFileSync(join(ortDist, '../package.json'), 'utf8')) as { version: string }).version;
 const wasm = readFileSync(join(ortDist, ORT_WASM));
 
-const assets: Record<string, { url: string; sha256: string; bytes: number }> = {
+const assets: Record<string, { url: string; sha256: string; bytes: number; load?: 'request' }> = {
   [ORT_WASM]: { url: `/vendor/onnxruntime-web@${ortVersion}/${ORT_WASM}`, sha256: sha256(wasm), bytes: wasm.byteLength },
 };
-for (const file of MODEL_FILES) {
+for (const [file, load] of MODEL_FILES) {
   const url = `https://huggingface.co/${MODEL}/resolve/${REVISION}/${file}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const body = new Uint8Array(await res.arrayBuffer());
-  assets[file] = { url, sha256: sha256(body), bytes: body.byteLength };
+  assets[file] = { url, sha256: sha256(body), bytes: body.byteLength, ...(load === 'request' && { load }) };
   console.log(`${file}: ${(body.byteLength / 1e6).toFixed(1)} MB`);
 }
 

@@ -7,7 +7,7 @@ import manifest from '../pipe.json' with { type: 'json' };
 import { webCodecsCodec } from './audio.ts';
 import { downmix, Resampler } from './resample.ts';
 import { countWindows, toTranscript } from './segments.ts';
-import { assetCache, CHUNK_SEC, MODEL, ORT_WASM, REVISION, STRIDE_SEC } from './whisper.ts';
+import { assetCache, CHUNK_SEC, MODEL, ORT_WASM, REVISION, STRIDE_SEC, VARIANTS } from './whisper.ts';
 
 describe('resampling', () => {
   it('downmixes channels by averaging', () => {
@@ -101,7 +101,11 @@ describe('codecs', () => {
 
 describe('asset cache', () => {
   const assets = { 'config.json': new Blob(['{"a":1}']), 'onnx/encoder_model_quantized.onnx': new Blob([new Uint8Array(3)]) };
-  const cache = assetCache(assets);
+  const asked: string[] = [];
+  const cache = assetCache(async (path) => {
+    asked.push(path);
+    return assets[path as keyof typeof assets];
+  });
 
   it('serves files by their path in the model repo', async () => {
     const res = await cache.match(`https://huggingface.co/${MODEL}/resolve/${REVISION}/config.json`);
@@ -113,13 +117,36 @@ describe('asset cache', () => {
   it('misses (rather than inventing) files it does not have', async () => {
     expect(await cache.match(`https://huggingface.co/${MODEL}/resolve/main/tokenizer.json`)).toBeUndefined();
   });
+
+  it('asks the lookup for the path inside the model repo', () => {
+    expect(asked).toContain('onnx/encoder_model_quantized.onnx');
+    expect(asked).toContain('tokenizer.json');
+  });
 });
 
 describe('pipe.json', () => {
-  it('is a valid manifest: Video → Transcript, no network', () => {
+  it('is a valid manifest: Video → Transcript, no network, --device auto|webgpu|cpu', () => {
     const r = validate(ManifestSchema, manifest);
     expect(r.ok).toBe(true);
+    expect(manifest.options.device).toMatchObject({ values: ['auto', 'webgpu', 'cpu'], default: 'auto' });
     expect(manifest).toMatchObject({ input: 'Video', output: 'Transcript', permissions: { network: false } });
+  });
+
+  it('sends only small files with init; weights for each device are on request', () => {
+    const load = (n: string) => (manifest.assets as Record<string, { load?: string; bytes: number }>)[n]?.load ?? 'init';
+    const initBytes = Object.entries(manifest.assets)
+      .filter(([n]) => load(n) === 'init')
+      .reduce((sum, [, a]) => sum + a.bytes, 0);
+    expect(initBytes).toBeLessThan(35e6);
+    // Every weight file a variant loads is pinned, and on request.
+    const files = {
+      cpu: ['onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'],
+      webgpu: ['onnx/encoder_model.onnx', 'onnx/decoder_model_merged_q4.onnx'],
+    };
+    for (const list of Object.values(files)) for (const f of list) expect(load(f), f).toBe('request');
+    // ...and they match the dtypes whisper.ts asks for (fp32 → no suffix, q8 → _quantized).
+    expect(VARIANTS.cpu.dtype).toBe('q8');
+    expect(VARIANTS.webgpu.dtype).toEqual({ encoder_model: 'fp32', decoder_model_merged: 'q4' });
   });
 
   it('pins every model file at the revision whisper.ts loads', () => {

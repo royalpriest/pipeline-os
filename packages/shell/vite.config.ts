@@ -68,5 +68,11 @@ function vendorAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), workerCsp(), vendorAssets()],
   worker: { format: 'es' },
+  // Pre-bundle the heavy worker-only dependencies at startup. Otherwise Vite
+  // finds them on the first transcribe run, re-optimises and reloads the
+  // page, losing the run.
+  optimizeDeps: {
+    include: ['@pipeline-os/app-transcribe > @huggingface/transformers', '@pipeline-os/app-transcribe > mp4box'],
+  },
   server: { fs: { allow: ['../..'] } },
 });

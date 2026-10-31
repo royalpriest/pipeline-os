@@ -14,11 +14,18 @@ export const InitMessage = object({
   runId: string({ minLength: 1 }),
   options: record(unknown()),
   permissions: PermissionsSchema,
-  /** The manifest's assets, by name, verified and cached by the kernel. */
+  /** The manifest's `load: init` assets, by name, verified and cached by the kernel. */
   assets: record(blob()),
 }, { optional: ['assets'] });
 export const InputMessage = object({ type: literal('input'), chunk: unknown(), done: boolean() }, { optional: ['chunk'] });
 export const KillMessage = object({ type: literal('kill') });
+/** Answer to `request-asset`: the Blob, or why it couldn't be had. */
+export const AssetMessage = object(
+  { type: literal('asset'), name: string({ minLength: 1 }), blob: blob(), error: string() },
+  { optional: ['blob', 'error'] },
+);
+/** Ask for one of the manifest's assets by name (any `load` mode). */
+export const RequestAssetMessage = object({ type: literal('request-asset'), name: string({ minLength: 1 }) });
 
 export const ReadyMessage = object({ type: literal('ready') });
 export const OutputMessage = object({ type: literal('output'), chunk: unknown(), done: boolean() }, { optional: ['chunk'] });
@@ -28,12 +35,18 @@ export const ProgressMessage = object(
 );
 export const ErrorMessage = object({ type: literal('error'), message: string() });
 
-export const KernelToAppSchema = tagged('type', { init: InitMessage, input: InputMessage, kill: KillMessage });
+export const KernelToAppSchema = tagged('type', {
+  init: InitMessage,
+  input: InputMessage,
+  kill: KillMessage,
+  asset: AssetMessage,
+});
 export const AppToKernelSchema = tagged('type', {
   ready: ReadyMessage,
   output: OutputMessage,
   progress: ProgressMessage,
   error: ErrorMessage,
+  'request-asset': RequestAssetMessage,
 });
 
 export type KernelToApp = Infer<typeof KernelToAppSchema>;
