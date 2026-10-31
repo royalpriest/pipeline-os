@@ -1,0 +1,364 @@
+import { formatIssues, parseAppMessage, type TypeCatalogue, type VaultItem } from '@pipeline-os/types';
+import type { Vault } from '@pipeline-os/vault';
+import type { PermissionManager } from './permissions.ts';
+import { isTerminal, type ProcessStatus, type ProcessTable } from './process.ts';
+import type { Plan, PlannedApp } from './registry.ts';
+import type { AppHandle, Launcher } from './sandbox/host.ts';
+
+export interface RuntimeOptions {
+  /** Wall-clock limit per step, from launch to final output. Default 5 minutes. */
+  stepTimeoutMs?: number;
+  /** How long an app has to answer `init` with `ready`. Default 10 s. */
+  readyTimeoutMs?: number;
+  /** After `kill`, how long the app gets to clean up before it is terminated. Default 100 ms. */
+  killGraceMs?: number;
+  /** Source items are streamed in pieces this big (chars for Text, bytes for blobs). Default 64 KiB. */
+  sourceChunkSize?: number;
+}
+
+export type RunResult =
+  | { ok: true; pipelineRunId: string; output: VaultItem; items: VaultItem[] }
+  | {
+      ok: false;
+      pipelineRunId: string;
+      status: 'failed' | 'killed';
+      error: string;
+      /** Step number that caused it, counted from 1 as in error messages (the source is step 1). */
+      step: number;
+      /** Outputs of steps that finished before the failure. */
+      items: VaultItem[];
+    };
+
+interface Deps {
+  vault: Vault;
+  processes: ProcessTable;
+  launcher: Launcher;
+  catalogue: TypeCatalogue;
+  permissions: PermissionManager;
+  options?: RuntimeOptions;
+}
+
+class StepFailure extends Error {
+  constructor(
+    message: string,
+    readonly status: 'failed' | 'killed' | 'cancelled',
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * An async queue between two steps. Unix pipes without backpressure, for
+ * now: the producer never blocks. (Phase 1 will add a high-water mark for
+ * video so a fast decoder can't fill memory.)
+ */
+class Channel<T> implements AsyncIterable<T> {
+  #items: T[] = [];
+  #closed = false;
+  #error: unknown;
+  #wake: (() => void) | undefined;
+
+  push(item: T): void {
+    if (this.#closed) return;
+    this.#items.push(item);
+    this.#wake?.();
+  }
+  close(error?: unknown): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#error = error;
+    this.#wake?.();
+  }
+  async *[Symbol.asyncIterator](): AsyncIterator<T> {
+    for (;;) {
+      if (this.#items.length) {
+        yield this.#items.shift() as T;
+        continue;
+      }
+      if (this.#closed) {
+        if (this.#error !== undefined) throw this.#error;
+        return;
+      }
+      await new Promise<void>((r) => (this.#wake = r));
+      this.#wake = undefined;
+    }
+  }
+}
+
+interface Stage {
+  out: Channel<unknown>;
+  /** Resolves with the step's stored output item. */
+  stored: Promise<VaultItem>;
+}
+
+export class Runtime {
+  readonly #d: Deps;
+  readonly #opts: Required<RuntimeOptions>;
+
+  constructor(deps: Deps) {
+    this.#d = deps;
+    this.#opts = {
+      stepTimeoutMs: 5 * 60_000,
+      readyTimeoutMs: 10_000,
+      sourceChunkSize: 64 * 1024,
+      killGraceMs: 100,
+      ...deps.options,
+    };
+  }
+
+  /**
+   * Run a checked plan. Every app step starts at once and chunks flow
+   * through as they are produced. Each step's output is stored with its
+   * input as parent. The first failure or kill stops the rest.
+   */
+  run(plan: Plan, pipelineRunId: string = crypto.randomUUID()): { pipelineRunId: string; runIds: string[]; done: Promise<RunResult> } {
+    const { processes } = this.#d;
+    const runIds = plan.apps.map(() => crypto.randomUUID());
+    const stops: ((f: StepFailure) => void)[] = [];
+    let first: { step: number; failure: StepFailure } | undefined;
+
+    const stopAll = (step: number, failure: StepFailure) => {
+      if (first) return;
+      first = { step, failure };
+      stops.forEach((stop, i) => stepNo(plan.apps[i] as PlannedApp) !== step && stop(new StepFailure(`cancelled: step ${step} ${failure.status}`, 'cancelled')));
+    };
+
+    for (const [i, app] of plan.apps.entries()) {
+      processes.create({
+        runId: runIds[i] as string,
+        pipelineRunId,
+        step: stepNo(app),
+        app: app.entry.manifest.id,
+        version: app.entry.manifest.version,
+      });
+    }
+
+    const source: Stage = { out: this.#sourceChannel(plan.source.item), stored: Promise.resolve(plan.source.item) };
+    const stages: Stage[] = [source];
+    const settled: Promise<VaultItem>[] = [];
+    for (const [i, app] of plan.apps.entries()) {
+      const upstream = stages[i] as Stage;
+      const { stage, stop } = this.#startStep(app, runIds[i] as string, upstream, (f) => stopAll(stepNo(app), f));
+      stages.push(stage);
+      stops.push(stop);
+      settled.push(stage.stored);
+    }
+
+    const done = Promise.allSettled(settled).then(async (results): Promise<RunResult> => {
+      const items = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      if (first) {
+        const status = first.failure.status === 'killed' ? 'killed' : 'failed';
+        return { ok: false, pipelineRunId, status, error: first.failure.message, step: first.step, items };
+      }
+      return { ok: true, pipelineRunId, output: items.at(-1) as VaultItem, items };
+    });
+    return { pipelineRunId, runIds, done };
+  }
+
+  #sourceChannel(item: VaultItem): Channel<unknown> {
+    const ch = new Channel<unknown>();
+    const size = this.#opts.sourceChunkSize;
+    void (async () => {
+      const def = this.#d.catalogue.resolve(item.type);
+      if (!def.ok) throw new Error(def.message);
+      if (item.blobRef) {
+        const blob = await this.#d.vault.readBlob(item);
+        for (let at = 0; at < blob.size; at += size) ch.push(new Uint8Array(await blob.slice(at, at + size).arrayBuffer()));
+      } else if (def.type.array) {
+        const arr = Array.isArray(item.data) ? item.data : [];
+        for (let at = 0; at < arr.length; at += 100) ch.push(arr.slice(at, at + 100));
+      } else if (def.def.combine === 'concat' && typeof item.data === 'string') {
+        for (let at = 0; at < item.data.length; at += size) ch.push(item.data.slice(at, at + size));
+      } else if (item.data !== undefined) {
+        ch.push(item.data);
+      }
+      ch.close();
+    })().catch((err: unknown) => ch.close(err instanceof Error ? err : new Error(String(err))));
+    return ch;
+  }
+
+  #startStep(
+    app: PlannedApp,
+    runId: string,
+    upstream: Stage,
+    onFailure: (f: StepFailure) => void,
+  ): { stage: Stage; stop: (f: StepFailure) => void } {
+    const { processes, catalogue, permissions, launcher } = this.#d;
+    const m = app.entry.manifest;
+    const out = new Channel<unknown>();
+    const chunks: unknown[] = [];
+    let state: 'starting' | 'running' | 'finishing' | 'over' = 'starting';
+    let handle: AppHandle | undefined;
+    let chunksIn = 0;
+    let chunksOut = 0;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+
+    let resolveStored!: (item: VaultItem) => void;
+    let rejectStored!: (err: unknown) => void;
+    const stored = new Promise<VaultItem>((res, rej) => ((resolveStored = res), (rejectStored = rej)));
+    stored.catch(() => undefined);
+
+    const finish = (status: ProcessStatus, failure?: StepFailure) => {
+      if (state === 'over') return;
+      state = 'over';
+      timers.forEach(clearTimeout);
+      if (handle && failure && failure.status !== 'failed') {
+        // Tell the app, give it a moment, then cut it off regardless. The
+        // kernel already ignores anything it sends from here on.
+        handle.post({ type: 'kill' });
+        const h = handle;
+        setTimeout(() => h.terminate(), this.#opts.killGraceMs);
+      } else {
+        handle?.terminate();
+      }
+      processes.update(runId, { status, chunksIn, chunksOut, ...(failure && { error: failure.message }) });
+      if (failure) {
+        processes.log(runId, { kind: 'error', message: failure.message });
+        out.close(failure);
+        rejectStored(failure);
+        if (failure.status !== 'cancelled') onFailure(failure);
+      }
+    };
+    const fail = (message: string, status: 'failed' | 'killed' | 'cancelled' = 'failed') =>
+      finish(status, new StepFailure(message, status));
+
+    processes.onKill(runId, () => fail('killed by user', 'killed'));
+    timers.push(
+      setTimeout(() => fail(`timed out after ${fmtMs(this.#opts.stepTimeoutMs)}`), this.#opts.stepTimeoutMs),
+      setTimeout(() => state === 'starting' && fail(`did not answer init within ${fmtMs(this.#opts.readyTimeoutMs)}`), this.#opts.readyTimeoutMs),
+    );
+
+    const effective = permissions.effective(m);
+    try {
+      handle = launcher(app.entry, { runId, network: effective.network });
+    } catch (err) {
+      queueMicrotask(() => fail(`could not start: ${err instanceof Error ? err.message : String(err)}`));
+      return { stage: { out, stored }, stop: (f) => finish(f.status, f) };
+    }
+
+    const store = async () => {
+      // A step can finish before its upstream does (think `head`); its
+      // parent must be in the vault first, and must have succeeded.
+      const parent = await upstream.stored;
+      const item = await this.#store(app, runId, parent, chunks);
+      processes.update(runId, { writes: [item.id] });
+      processes.log(runId, { kind: 'write', message: `wrote ${item.type}`, itemId: item.id });
+      return item;
+    };
+
+    handle.onCrash((message) => fail(`crashed: ${message}`));
+    handle.onMessage((data) => {
+      if (state === 'over') return;
+      const parsed = parseAppMessage(data);
+      if (!parsed.ok) {
+        processes.log(runId, { kind: 'dropped', message: `malformed message: ${formatIssues(parsed.issues)}` });
+        return;
+      }
+      const msg = parsed.value;
+      switch (msg.type) {
+        case 'ready':
+          if (state !== 'starting') return processes.log(runId, { kind: 'dropped', message: 'duplicate ready' });
+          state = 'running';
+          processes.update(runId, { status: 'running' });
+          void pump();
+          return;
+        case 'progress':
+          processes.update(runId, { progress: { pct: msg.pct, ...(msg.note !== undefined && { note: msg.note }) } });
+          return;
+        case 'error':
+          return fail(msg.message);
+        case 'output': {
+          if (state !== 'running')
+            return processes.log(runId, { kind: 'dropped', message: `output before ready` });
+          if (msg.chunk !== undefined) {
+            const check = catalogue.checkChunk(app.outputType, msg.chunk);
+            if (!check.ok) return fail(`emitted bad output: ${check.message}`);
+            chunks.push(msg.chunk);
+            out.push(msg.chunk);
+            chunksOut++;
+          }
+          if (msg.done) {
+            state = 'finishing';
+            out.close();
+            processes.update(runId, { chunksOut });
+            store().then(
+              (item) => {
+                resolveStored(item);
+                finish('done');
+              },
+              (err: unknown) => {
+                if (err instanceof StepFailure) fail(err.message, 'cancelled');
+                else fail(`could not store output: ${err instanceof Error ? err.message : String(err)}`);
+              },
+            );
+            handle?.terminate();
+          } else if (chunksOut % 16 === 0) {
+            processes.update(runId, { chunksOut });
+          }
+          return;
+        }
+      }
+    });
+
+    const pump = async () => {
+      upstream.stored.then(
+        (parent) => {
+          processes.update(runId, { reads: [parent.id] });
+          processes.log(runId, { kind: 'read', message: `reading ${parent.type}`, itemId: parent.id });
+        },
+        () => undefined,
+      );
+      try {
+        for await (const chunk of upstream.out) {
+          if (state !== 'running') return;
+          chunksIn++;
+          // Cloned, not transferred: the upstream step still needs its copy to store.
+          handle?.post({ type: 'input', chunk, done: false });
+          if (chunksIn % 16 === 0) processes.update(runId, { chunksIn });
+        }
+        if (state === 'running') {
+          handle?.post({ type: 'input', done: true });
+          processes.update(runId, { chunksIn });
+        }
+      } catch (err) {
+        // Upstream failed; its failure has already stopped the pipeline.
+        if (!(err instanceof StepFailure)) fail(`could not read input: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+
+    handle.post({ type: 'init', runId, options: app.options, permissions: effective });
+
+    return {
+      stage: { out, stored },
+      stop: (f) => {
+        // A step that has sent all its output is left to finish storing it.
+        if (state !== 'finishing' && !isTerminal(processes.get(runId)?.status ?? 'done')) finish(f.status, f);
+      },
+    };
+  }
+
+  async #store(app: PlannedApp, runId: string, parent: VaultItem, chunks: unknown[]): Promise<VaultItem> {
+    const { catalogue, vault } = this.#d;
+    const m = app.entry.manifest;
+    const r = catalogue.resolve(app.outputType);
+    if (!r.ok) throw new Error(r.message);
+    const base = {
+      type: app.outputType,
+      parents: [parent.id],
+      producedBy: { app: m.id, version: m.version, runId },
+    };
+    if (r.def.storage === 'blob') return vault.putBlob(base, new Blob(chunks as BlobPart[]));
+    let data: unknown;
+    if (r.type.array) data = chunks.flatMap((c) => (Array.isArray(c) ? c : [c]));
+    else if (r.def.combine === 'concat') data = (chunks as string[]).join('');
+    else if (chunks.length === 1) data = chunks[0];
+    else throw new Error(`${app.outputType} output must be exactly one chunk, got ${chunks.length}`);
+    return vault.put({ ...base, data });
+  }
+}
+
+const stepNo = (app: PlannedApp) => app.index + 1;
+
+function fmtMs(ms: number): string {
+  return ms >= 1000 ? `${ms / 1000}s` : `${ms}ms`;
+}

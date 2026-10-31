@@ -1,0 +1,10 @@
+{
+  "name": "@pipeline-os/kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./sandbox/worker-bootstrap": "./src/sandbox/worker-bootstrap.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": { "@pipeline-os/types": "workspace:*", "@pipeline-os/vault": "workspace:*" },
+  "devDependencies": { "@pipeline-os/app-sdk": "workspace:*", "@pipeline-os/app-upper": "workspace:*", "@pipeline-os/app-wordcount": "workspace:*", "@pipeline-os/app-sleep": "workspace:*" }
+}
