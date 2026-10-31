@@ -2,11 +2,23 @@
   "id": "transcribe",
   "version": "1.0.0",
   "name": "Transcribe",
-  "description": "Speech to timed text with Whisper (base.en), running on this device.",
+  "description": "Speech to timed text with Whisper (base.en), on this device: WebGPU when there is a GPU, otherwise the CPU.",
   "entry": "./src/index.ts",
   "kind": "worker",
   "input": "Video",
   "output": "Transcript",
+  "options": {
+    "device": {
+      "type": "enum",
+      "values": [
+        "auto",
+        "webgpu",
+        "cpu"
+      ],
+      "default": "auto",
+      "description": "auto uses WebGPU when the browser offers a GPU adapter and falls back to the CPU"
+    }
+  },
   "permissions": {
     "read": [],
     "network": false,
@@ -47,12 +59,26 @@
     "onnx/encoder_model_quantized.onnx": {
       "url": "https://huggingface.co/onnx-community/whisper-base.en/resolve/51eefc0af78b103839eda9e7e4f4186acc6517fe/onnx/encoder_model_quantized.onnx",
       "sha256": "6e8001198c490bbae018c0044f630c2915efb826bad957006ce36152d0ab2a10",
-      "bytes": 23201320
+      "bytes": 23201320,
+      "load": "request"
     },
     "onnx/decoder_model_merged_quantized.onnx": {
       "url": "https://huggingface.co/onnx-community/whisper-base.en/resolve/51eefc0af78b103839eda9e7e4f4186acc6517fe/onnx/decoder_model_merged_quantized.onnx",
       "sha256": "dd4761a3f7add26afda3512abff4706920404c2517e85a9f2ff090b0c0987909",
-      "bytes": 53692803
+      "bytes": 53692803,
+      "load": "request"
+    },
+    "onnx/encoder_model.onnx": {
+      "url": "https://huggingface.co/onnx-community/whisper-base.en/resolve/51eefc0af78b103839eda9e7e4f4186acc6517fe/onnx/encoder_model.onnx",
+      "sha256": "1cc86302d480b061452d348638064383ab41b6f3333ddd0e423532d14edaf535",
+      "bytes": 82468078,
+      "load": "request"
+    },
+    "onnx/decoder_model_merged_q4.onnx": {
+      "url": "https://huggingface.co/onnx-community/whisper-base.en/resolve/51eefc0af78b103839eda9e7e4f4186acc6517fe/onnx/decoder_model_merged_q4.onnx",
+      "sha256": "7770ac574b71a704191ec52becac42b4a4126af26f54ed653f31c8f16af31f99",
+      "bytes": 123600371,
+      "load": "request"
     }
   }
 }

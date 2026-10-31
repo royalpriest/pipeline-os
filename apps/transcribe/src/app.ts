@@ -1,8 +1,37 @@
-import { connect, type Endpoint } from '@pipeline-os/app-sdk';
+import { connect, type App, type Endpoint } from '@pipeline-os/app-sdk';
+import manifest from '../pipe.json' with { type: 'json' };
 import { AudioExtractor } from './audio.ts';
 import { WHISPER_RATE } from './resample.ts';
 import { countWindows, toTranscript, type Transcript } from './segments.ts';
-import { CHUNK_SEC, STRIDE_SEC, loadTranscriber, transcribe as run } from './whisper.ts';
+import { CHUNK_SEC, STRIDE_SEC, hasWebGpu, loadTranscriber, transcribe as run, type Device } from './whisper.ts';
+
+type Loaded = { asr: Awaited<ReturnType<typeof loadTranscriber>>; device: Device };
+
+/**
+ * `--device auto` (default): WebGPU when the browser hands out an adapter,
+ * falling back to the CPU if the GPU path fails to load. `webgpu` and `cpu`
+ * force one or the other (and fail rather than fall back).
+ */
+async function loadModel(app: App<Uint8Array, Transcript>): Promise<Loaded> {
+  // Only names the manifest lists; anything else is a miss, not a request.
+  const known = new Set(Object.keys(manifest.assets));
+  const lookup = (path: string) => (known.has(path) ? app.asset(path) : Promise.resolve(undefined));
+  const want = String(app.options.device ?? 'auto');
+
+  if (want !== 'cpu') {
+    const gpu = await hasWebGpu();
+    if (!gpu && want === 'webgpu') throw new Error('--device webgpu: this browser has no WebGPU adapter');
+    if (gpu) {
+      try {
+        return { asr: await loadTranscriber(lookup, 'webgpu'), device: 'webgpu' };
+      } catch (err) {
+        if (want === 'webgpu') throw err;
+        app.progress(10, `WebGPU failed (${err instanceof Error ? err.message : String(err)}); using the CPU`);
+      }
+    }
+  }
+  return { asr: await loadTranscriber(lookup, 'cpu'), device: 'cpu' };
+}
 
 /**
  * Video → Transcript. Progress: 0–10 % reading the video, 10–15 % loading
@@ -14,10 +43,10 @@ export function transcribe(endpoint?: Endpoint): void {
   let received = 0;
   let lastBeat = 0;
 
-  // Start loading the model while the video streams in.
-  let model: ReturnType<typeof loadTranscriber> | undefined;
+  // Start loading the model (and downloading its weights) while the video streams in.
+  let model: Promise<Loaded> | undefined;
   app.onInit(() => {
-    model = loadTranscriber(app.assets);
+    model = loadModel(app);
     model.catch(() => undefined); // surfaced in onEnd
   });
 
@@ -37,11 +66,13 @@ export function transcribe(endpoint?: Endpoint): void {
     if (!samples.length) return app.end({ segments: [] });
 
     app.progress(10, 'loading Whisper');
-    const asr = await (model as ReturnType<typeof loadTranscriber>);
+    const { asr, device } = await (model as Promise<Loaded>);
+    const on = device === 'webgpu' ? 'WebGPU' : 'CPU';
 
     const windows = countWindows(samples.length, WHISPER_RATE, CHUNK_SEC, STRIDE_SEC);
     let done = 0;
-    const report = () => app.progress(15 + (85 * done) / windows, `transcribing ${fmt(durationSec)}: window ${Math.min(done + 1, windows)} of ${windows}`);
+    const report = () =>
+      app.progress(15 + (85 * done) / windows, `transcribing ${fmt(durationSec)} on ${on}: window ${Math.min(done + 1, windows)} of ${windows}`);
     report();
     const out = await run(asr, samples, {
       onWindow: () => {
