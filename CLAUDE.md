@@ -79,7 +79,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
 }
 ```
 
-`assets` are fetched by the kernel (never the app), verified against `sha256`, cached in OPFS and passed to the app as Blobs in `init`.
+`assets` are fetched by the kernel (never the app), verified against `sha256`, cached in OPFS and passed to the app as Blobs: in `init` by default, or only when the app asks (`request-asset`) for assets marked `"load": "request"` (e.g. weights for one device).
 
 **Pipeline file**
 ```json
@@ -120,6 +120,8 @@ interface VaultItem {
 | app → kernel | `output { chunk, done }` | Stream output |
 | app → kernel | `progress { pct, note }` | For the ps view |
 | app → kernel | `error { message }` | Fail the step |
+| app → kernel | `request-asset { name }` | Ask for one of the manifest's assets |
+| kernel → app | `asset { name, blob \| error }` | The requested asset, or why not |
 | kernel → app | `kill` | Stop the run |
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
@@ -155,7 +157,9 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 ### Tasks
 - [x] Kernel-managed assets (`pipe.json` `assets`, verified + cached in OPFS) and an idle timeout instead of a wall-clock limit
 - [x] `transcribe`: Video → Transcript with Whisper base.en (q8, WASM, one thread). MP4/MOV with AAC/Opus/MP3/FLAC
-- [ ] `transcribe` on WebGPU (needs fp16/fp32 weights as extra assets); CPU is ~2× real time, too slow for the gate
+- [x] On-request assets (`"load": "request"`, `app.asset(name)`), so each device downloads only its own weights
+- [x] `transcribe` on WebGPU: `--device auto|webgpu|cpu` (auto picks WebGPU when there is an adapter, falls back to CPU). fp32 encoder + q4 decoder; works on any adapter (no shader-f16)
+- [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [ ] Random-access reads of vault Blobs for apps, so long recordings don't sit in memory
 - [ ] Backpressure between steps
 - [ ] `highlights`, `cut-shorts`, `caption`, `export`

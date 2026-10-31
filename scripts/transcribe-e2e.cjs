@@ -3,6 +3,10 @@
 // shell and Playwright with Chromium installed where Node can require it.
 //
 //   node scripts/transcribe-e2e.cjs http://localhost:5173/ path/to/video.mp4 [expected phrase]
+//
+// DEVICE=webgpu|cpu|auto adds --device; CHROMIUM_ARGS passes browser flags,
+// e.g. for software WebGPU on a machine without a GPU:
+//   CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader" DEVICE=webgpu ...
 const { chromium } = require('playwright');
 const path = require('node:path');
 
@@ -13,7 +17,8 @@ if (!video) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const args = (process.env.CHROMIUM_ARGS ?? '').split(/\s+/).filter(Boolean);
+  const browser = await chromium.launch({ args });
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -22,6 +27,10 @@ if (!video) {
   await page.setInputFiles('input[type=file]', video);
   const name = path.basename(video);
   await page.waitForFunction((n) => document.querySelector('input[aria-label=Pipeline]').value.includes(n), name);
+  if (process.env.DEVICE) {
+    const input = page.locator('input[aria-label=Pipeline]');
+    await input.fill(`${await input.inputValue()} --device ${process.env.DEVICE}`);
+  }
   const started = Date.now();
   await page.click('button[type=submit]');
 
@@ -43,6 +52,10 @@ if (!video) {
   const run = (await page.locator('[data-testid=run]').first().innerText()).trim();
   console.log(`\n--- result after ${((Date.now() - started) / 1000).toFixed(1)}s ---\n${run}`);
   if (errors.length) console.log('\n--- page errors ---\n' + errors.join('\n'));
+  const notes = await page.evaluate(() =>
+    globalThis.pipelineOS.kernel.ps().flatMap((p) => p.log.filter((l) => l.kind === 'read').map((l) => l.message)),
+  );
+  console.log('\n--- reads ---\n' + notes.join('\n'));
   await browser.close();
   if (!run.includes('done')) process.exit(1);
   if (expected && !run.toLowerCase().includes(expected.toLowerCase())) {
