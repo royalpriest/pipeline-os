@@ -14,6 +14,11 @@ export default tseslint.config(
     },
   },
   {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     // The kernel, vault, types and SDK stay framework-free.
     files: ['packages/{kernel,vault,types,app-sdk}/**/*.ts', 'apps/**/*.ts'],
     rules: {

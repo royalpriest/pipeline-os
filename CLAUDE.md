@@ -1,0 +1,162 @@
+# Pipeline OS — Claude Code Handoff
+
+> Claude Code reads this file automatically at the start of every session.
+
+## What we're building
+
+**Pipeline OS: Unix pipes for web apps.** Small, sandboxed web apps declare a typed input and output (`Video → Transcript`). Users chain them with pipes, and data stays local:
+
+```
+vault:stream.mp4 | transcribe | highlights --top 5 | cut-shorts | caption
+```
+
+- **First market:** solo video creators who turn long videos and streams into Shorts, Reels and TikToks.
+- **Positioning:** "Zapier connects companies. Pipeline OS connects your tools, and your files never leave your hands."
+- **Full design doc:** https://claude.ai/artifact/EDCodRMRRSdqKW8JmGDwaT
+
+## Core principles (use these to settle design questions)
+
+1. **Types are the product.** A shared, versioned type catalogue lets any app connect to any other.
+2. **Lineage on everything.** Every output records its input items and the app version that made it.
+3. **Local first.** Processing and storage stay in the browser by default. Cloud steps are opt-in.
+4. **Small apps, one job.** An app is a web page plus a `pipe.json` manifest.
+5. **Two shells, one engine.** The text shell and the visual canvas both compile to the same pipeline JSON.
+6. **Apps never talk to each other.** All data goes through the kernel.
+
+## Architecture
+
+```
+Shells (text shell, visual canvas)
+        │  pipeline file (JSON)
+        ▼
+Kernel (TypeScript, in the browser)
+  ├─ Pipe runtime        – runs steps in order, streams chunks
+  ├─ Type registry       – validates output→input before running
+  ├─ Permission manager  – per-type read access, network off by default
+  └─ Process manager     – ps / kill, logs every read/write
+        │ postMessage (typed)        │ data + lineage
+        ▼                            ▼
+Sandboxed apps                   Vault
+(iframes for UI apps,            (IndexedDB via Dexie + OPFS for large
+ web workers for headless)        files; lineage graph)
+```
+
+## Stack
+
+TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for large blobs, Vitest for tests. Later: ffmpeg.wasm, transformers.js (Whisper), WebGPU. Package manager: pnpm workspaces.
+
+## Repo layout
+
+```
+/packages
+  /kernel        # runtime, type registry, permissions, process manager, protocol
+  /vault         # Dexie schema, blob storage, lineage graph
+  /types         # shared type catalogue + manifest/pipeline JSON schemas
+  /app-sdk       # tiny helper for app authors (handshake, receive input, emit output)
+  /shell         # React app: text shell, ps view, family-tree view (canvas later)
+/apps            # first-party apps, each with pipe.json
+  /upper         # Phase 0 dummy: Text → Text (uppercase)
+  /wordcount     # Phase 0 dummy: Text → Number
+  /sleep         # Phase 0 dummy: Text → Text after a delay (for testing kill)
+```
+
+## Key formats
+
+**App manifest (`pipe.json`)**
+```json
+{
+  "id": "cut-shorts",
+  "version": "1.2.0",
+  "entry": "./index.html",
+  "kind": "worker | iframe",
+  "input": "Highlight[]",
+  "output": "Clip[]",
+  "options": { "aspect": { "type": "enum", "values": ["9:16", "1:1"], "default": "9:16" } },
+  "permissions": { "read": ["Video"], "network": false, "maxMemoryMB": 1024 },
+  "runs": "local"
+}
+```
+
+**Pipeline file**
+```json
+{
+  "name": "Stream to Shorts",
+  "steps": [
+    { "source": "vault:stream.mp4" },
+    { "app": "transcribe@^2" },
+    { "app": "highlights@^1", "options": { "top": 5 } },
+    { "app": "cut-shorts@^1", "options": { "aspect": "9:16" } },
+    { "app": "caption@^3" }
+  ]
+}
+```
+
+**Type rule:** a step connects only if the previous output type matches its input type. On a mismatch, refuse before anything runs and say which types failed.
+
+**Vault item (minimum)**
+```ts
+interface VaultItem {
+  id: string;            // uuid
+  type: string;          // e.g. "Transcript"
+  data?: unknown;        // small JSON payloads
+  blobRef?: string;      // OPFS path for large files
+  parents: string[];     // input item ids (lineage)
+  producedBy?: { app: string; version: string; runId: string };
+  createdAt: number;
+}
+```
+
+## Kernel ↔ app protocol (postMessage, JSON)
+
+| Direction | Message | Purpose |
+|---|---|---|
+| kernel → app | `init { runId, options, permissions }` | Start a run |
+| app → kernel | `ready` | Handshake done |
+| kernel → app | `input { chunk, done }` | Stream input |
+| app → kernel | `output { chunk, done }` | Stream output |
+| app → kernel | `progress { pct, note }` | For the ps view |
+| app → kernel | `error { message }` | Fail the step |
+| kernel → app | `kill` | Stop the run |
+
+Validate every message against a schema. Drop unknown or malformed messages and log them.
+
+## Current phase: Phase 0, kernel
+
+**Goal:** two dummy apps pipe a text file end to end through the real kernel, with lineage recorded.
+
+### Tasks
+- [x] Set up the pnpm monorepo, TypeScript strict, Vitest and ESLint
+- [x] `types`: JSON schemas + TS types for the manifest, pipeline and protocol messages; start the catalogue with `Text`, `Number`, `Video`, `Transcript`, `Highlight`, `Clip`
+- [x] `vault`: Dexie schema, put/get/list, OPFS blob storage, `lineage(id)` returning ancestors and descendants
+- [x] `kernel/registry`: load manifests and validate type compatibility across a pipeline
+- [x] `kernel/runtime`: run a pipeline step by step, streaming chunks, storing each output in the vault with `parents` + `producedBy`
+- [x] `kernel/sandbox`: start worker apps (iframe apps can come later); enforce no network for workers where possible; timeouts and `kill`
+- [x] `kernel/process`: in-memory process table (runId, app, status, progress, items read/written)
+- [x] `app-sdk`: `onInput`, `emit`, `progress` helpers
+- [x] Dummy apps `upper` (Text→Text) and `wordcount` (Text→Number)
+- [x] `shell` (minimal): a text input that parses `vault:file.txt | upper | wordcount`, runs it, and shows the result, a `ps` list and the lineage of the result
+
+### Done when
+- `vault:hello.txt | upper | wordcount` returns the right number in the shell
+- The result's lineage shows hello.txt → upper output → wordcount output, with app versions
+- `vault:hello.txt | wordcount | upper` is refused before running, with a clear type error
+- Killing a long-running step stops it and marks it `killed` in `ps`
+- Unit tests cover the registry, the runtime and the vault lineage
+
+## Next: Phase 1, MVP (Stream to Shorts)
+Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shorts` (ffmpeg.wasm), `caption`, `export`. Plus the family-tree view. Gate: a 30-minute video becomes 5 captioned clips on a laptop.
+
+**Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
+
+## Open questions (don't block on these)
+- Final product name ("Pipeline OS" is a working title)
+- Browser-only vs a desktop wrapper (Tauri) for heavy video
+- MCP bridge in Phase 1 or Phase 3
+
+## Working conventions
+- Small, reviewable commits; one task per branch/PR
+- Tests alongside code (`*.test.ts`)
+- No new dependencies without a one-line reason in the PR
+- Keep the kernel framework-free; React stays in `/shell`
+- Run `pnpm check` (typecheck, lint, tests) before pushing; `pnpm schemas` after changing a schema
+- Owner's existing repos that may become apps later: `royalpriest/media-vault`, `royalpriest/Football-Injury-Risk`, `royalpriest/northstar-baseball`
