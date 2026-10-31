@@ -1,0 +1,29 @@
+{
+  "name": "pipeline-os",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "dev": "pnpm --filter @pipeline-os/shell dev",
+    "build": "pnpm --filter @pipeline-os/shell build",
+    "preview": "pnpm --filter @pipeline-os/shell preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "eslint .",
+    "schemas": "node packages/types/scripts/write-schemas.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.0.0",
+    "ajv": "^8.20.0",
+    "eslint": "^10.14.0",
+    "fake-indexeddb": "^6.2.7",
+    "globals": "^17.13.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^5.0.5"
+  }
+}

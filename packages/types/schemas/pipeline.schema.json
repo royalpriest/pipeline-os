@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipeline-os.dev/schemas/pipeline.schema.json",
+  "title": "Pipeline file",
+  "type": "object",
+  "description": "Pipeline OS pipeline file. Both shells compile to this.",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "pattern": "^vault:.+$"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(@[^\\s]+)?$"
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "app"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "steps"
+  ],
+  "additionalProperties": false
+}

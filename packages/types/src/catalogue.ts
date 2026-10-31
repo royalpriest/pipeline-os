@@ -1,0 +1,104 @@
+import { array, enumOf, number, object, string, type Issue, type Schema } from './schema.ts';
+
+/**
+ * The shared type catalogue. Types are the product: two apps connect only if
+ * one's output type matches the other's input type, so every name here is a
+ * public contract. Bump `version` (the major) for breaking shape changes.
+ */
+
+export type Storage = 'json' | 'blob';
+
+export interface TypeDef {
+  name: string;
+  /** Major version of the shape. */
+  version: number;
+  description: string;
+  /** `json` items live in IndexedDB; `blob` items stream bytes into OPFS. */
+  storage: Storage;
+  /** Shape of one value (for `X[]`, of one element). */
+  value: Schema<unknown>;
+  /**
+   * For `json` scalar types: how many chunks make one value. `concat` joins
+   * string chunks (Text), `single` requires exactly one chunk.
+   */
+  combine: 'concat' | 'single' | 'bytes';
+}
+
+const bytes: Schema<Uint8Array> = {
+  check(v, path, issues: Issue[]) {
+    if (v instanceof Uint8Array) return true;
+    issues.push({ path, message: 'expected Uint8Array' });
+    return false;
+  },
+  json: () => ({ description: 'binary chunk (Uint8Array), not JSON' }),
+};
+
+const seconds = number({ min: 0 });
+
+export const TranscriptSegment = object({ start: seconds, end: seconds, text: string() });
+
+export const catalogue: readonly TypeDef[] = [
+  {
+    name: 'Text',
+    version: 1,
+    description: 'UTF-8 text. Streams as string chunks that concatenate.',
+    storage: 'json',
+    value: string(),
+    combine: 'concat',
+  },
+  {
+    name: 'Number',
+    version: 1,
+    description: 'A single finite number.',
+    storage: 'json',
+    value: number(),
+    combine: 'single',
+  },
+  {
+    name: 'Video',
+    version: 1,
+    description: 'A video file. Streams as byte chunks stored in OPFS.',
+    storage: 'blob',
+    value: bytes,
+    combine: 'bytes',
+  },
+  {
+    name: 'Transcript',
+    version: 1,
+    description: 'Timed text for a media item.',
+    storage: 'json',
+    value: object(
+      { language: string(), segments: array(TranscriptSegment) },
+      { optional: ['language'] },
+    ),
+    combine: 'single',
+  },
+  {
+    name: 'Highlight',
+    version: 1,
+    description: 'A scored time range worth cutting, in seconds.',
+    storage: 'json',
+    value: object(
+      { start: seconds, end: seconds, score: number({ min: 0, max: 1 }), title: string(), source: string() },
+      { optional: ['title', 'source'] },
+    ),
+    combine: 'single',
+  },
+  {
+    name: 'Clip',
+    version: 1,
+    description: 'A cut from a source video. `blobRef` points at the rendered file once it exists.',
+    storage: 'json',
+    value: object(
+      {
+        source: string(),
+        start: seconds,
+        end: seconds,
+        aspect: enumOf(['9:16', '1:1', '16:9']),
+        blobRef: string(),
+      },
+      { optional: ['blobRef'] },
+    ),
+    combine: 'single',
+  },
+];

@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipeline-os.dev/schemas/kernel-to-app.schema.json",
+  "title": "Kernel → app message",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "init"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "network": {
+              "type": "boolean"
+            },
+            "maxMemoryMB": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "read",
+            "network"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "runId",
+        "options",
+        "permissions"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "input"
+        },
+        "chunk": {},
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "done"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "kill"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
