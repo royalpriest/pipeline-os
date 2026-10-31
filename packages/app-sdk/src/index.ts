@@ -1,0 +1,152 @@
+/**
+ * The app side of the kernel protocol. An app is a module that calls
+ * `connect()` and registers handlers:
+ *
+ *   const app = connect<string, string>();
+ *   app.onInput((chunk) => app.emit(chunk.toUpperCase()));
+ *   app.onEnd(() => app.end());
+ *
+ * The SDK does the handshake (init → ready), validates every kernel message,
+ * runs handlers one at a time in arrival order, and turns thrown errors into
+ * an `error` message so the kernel fails the step.
+ */
+import {
+  formatIssues,
+  parseKernelMessage,
+  type AppToKernel,
+  type InitMsg,
+  type Permissions,
+} from '@pipeline-os/types';
+
+/** Anything you can postMessage to and receive from: a worker's `self` or a MessagePort. */
+export interface Endpoint {
+  postMessage(message: unknown): void;
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  start?(): void;
+}
+
+type Handler<A extends unknown[]> = (...args: A) => void | Promise<void>;
+
+export interface App<In, Out> {
+  /** Options from the pipeline step, after defaults. Available once init arrives. */
+  readonly options: Readonly<Record<string, unknown>>;
+  readonly runId: string;
+  readonly permissions: Readonly<Permissions>;
+  /** Aborted when the kernel sends `kill`. Pass it to long waits. */
+  readonly signal: AbortSignal;
+
+  onInit(fn: Handler<[InitMsg]>): void;
+  onInput(fn: Handler<[In]>): void;
+  /** Input is complete. Call `end()` here (or earlier) to finish. */
+  onEnd(fn: Handler<[]>): void;
+  onKill(fn: () => void): void;
+
+  emit(chunk: Out): void;
+  /** Send the final (optional) chunk and finish the step. */
+  end(chunk?: Out): void;
+  /** 0–100, shown in the ps view. */
+  progress(pct: number, note?: string): void;
+  fail(message: string): void;
+}
+
+export function connect<In = unknown, Out = unknown>(
+  endpoint: Endpoint = globalThis as unknown as Endpoint,
+): App<In, Out> {
+  const handlers = {
+    init: [] as Handler<[InitMsg]>[],
+    input: [] as Handler<[In]>[],
+    end: [] as Handler<[]>[],
+    kill: [] as (() => void)[],
+  };
+  const abort = new AbortController();
+  let init: InitMsg | undefined;
+  let finished = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  const post = (msg: AppToKernel) => {
+    if (finished) {
+      console.warn('[app-sdk] ignoring message after the step finished:', msg.type);
+      return;
+    }
+    if (msg.type === 'error' || (msg.type === 'output' && msg.done)) finished = true;
+    endpoint.postMessage(msg);
+  };
+
+  const run = (fn: () => Promise<void>) => {
+    queue = queue.then(async () => {
+      if (finished || abort.signal.aborted) return;
+      try {
+        await fn();
+      } catch (err) {
+        if (!abort.signal.aborted) post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+      }
+    });
+  };
+
+  endpoint.addEventListener('message', (event: MessageEvent) => {
+    const parsed = parseKernelMessage(event.data);
+    if (!parsed.ok) {
+      console.warn('[app-sdk] dropped malformed message:', formatIssues(parsed.issues));
+      return;
+    }
+    const msg = parsed.value;
+    switch (msg.type) {
+      case 'init':
+        if (init) return console.warn('[app-sdk] dropped duplicate init');
+        init = msg;
+        run(async () => {
+          for (const h of handlers.init) await h(msg);
+          endpoint.postMessage({ type: 'ready' } satisfies AppToKernel);
+        });
+        return;
+      case 'input':
+        if (!init) return console.warn('[app-sdk] dropped input before init');
+        run(async () => {
+          if (msg.chunk !== undefined) for (const h of handlers.input) await h(msg.chunk as In);
+          if (msg.done) for (const h of handlers.end) await h();
+        });
+        return;
+      case 'kill':
+        abort.abort();
+        for (const h of handlers.kill) h();
+        return;
+    }
+  });
+  endpoint.start?.();
+
+  const need = (): InitMsg => {
+    if (!init) throw new Error('app is not initialised yet');
+    return init;
+  };
+
+  return {
+    get options() {
+      return need().options;
+    },
+    get runId() {
+      return need().runId;
+    },
+    get permissions() {
+      return need().permissions;
+    },
+    signal: abort.signal,
+    onInit: (fn) => void handlers.init.push(fn),
+    onInput: (fn) => void handlers.input.push(fn),
+    onEnd: (fn) => void handlers.end.push(fn),
+    onKill: (fn) => void handlers.kill.push(fn),
+    emit: (chunk) => post({ type: 'output', chunk, done: false }),
+    end: (chunk) => post(chunk === undefined ? { type: 'output', done: true } : { type: 'output', chunk, done: true }),
+    progress: (pct, note) =>
+      post({ type: 'progress', pct: Math.max(0, Math.min(100, pct)), ...(note !== undefined && { note }) }),
+    fail: (message) => post({ type: 'error', message }),
+  };
+}
+
+/** Resolve after `ms`, or reject when `signal` aborts. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('aborted'));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('aborted'))), { once: true });
+  });
+}
