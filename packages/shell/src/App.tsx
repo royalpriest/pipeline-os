@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import type { ProcessInfo, RunResult } from '@pipeline-os/kernel';
+import type { Lineage } from '@pipeline-os/vault';
+import type { VaultItem } from '@pipeline-os/types';
+import { kernel, vault } from './kernel.ts';
+
+const EXAMPLES = [
+  'vault:hello.txt | upper | wordcount',
+  'vault:hello.txt | wordcount | upper',
+  'vault:hello.txt | sleep --ms 30000 | upper',
+];
+
+interface Run {
+  id: number;
+  command: string;
+  state: 'checking' | 'refused' | 'running' | 'done' | 'failed' | 'killed';
+  errors?: string[];
+  pipelineRunId?: string;
+  result?: VaultItem;
+  lineage?: Lineage;
+}
+
+export function App() {
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [command, setCommand] = useState(EXAMPLES[0] as string);
+  const [items, setItems] = useState<VaultItem[]>([]);
+  const nextId = useRef(1);
+
+  const refreshVault = useCallback(() => void vault.list().then(setItems), []);
+  useEffect(refreshVault, [refreshVault]);
+
+  const update = (id: number, patch: Partial<Run>) =>
+    setRuns((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+
+  async function run(text: string) {
+    const id = nextId.current++;
+    setRuns((rs) => [{ id, command: text, state: 'checking' }, ...rs]);
+    const started = await kernel.start(text);
+    if (!started.ok) return update(id, { state: 'refused', errors: started.errors });
+    update(id, { state: 'running', pipelineRunId: started.pipelineRunId });
+    const r: RunResult = await started.done;
+    if (r.ok) {
+      update(id, { state: 'done', result: r.output, lineage: await vault.lineage(r.output.id) });
+    } else {
+      update(id, { state: r.status, errors: [`step ${r.step}: ${r.error}`] });
+    }
+    refreshVault();
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (command.trim()) void run(command.trim());
+  }
+
+  async function upload(files: FileList | null) {
+    for (const f of files ?? []) await vault.put({ type: 'Text', name: f.name, data: await f.text() });
+    refreshVault();
+  }
+
+  return (
+    <main>
+      <header>
+        <h1>Pipeline OS</h1>
+        <p>Unix pipes for web apps. Phase 0 shell: everything runs in this tab and stays on this device.</p>
+      </header>
+
+      <form onSubmit={submit} className="prompt">
+        <span aria-hidden>$</span>
+        <input
+          aria-label="Pipeline"
+          value={command}
+          onChange={(e) => setCommand(e.target.value)}
+          spellCheck={false}
+          autoFocus
+        />
+        <button type="submit">Run</button>
+      </form>
+      <div className="examples">
+        Try:
+        {EXAMPLES.map((ex) => (
+          <button key={ex} type="button" onClick={() => (setCommand(ex), void run(ex))}>
+            {ex}
+          </button>
+        ))}
+      </div>
+
+      <div className="columns">
+        <section aria-label="Output" className="output">
+          {runs.length === 0 && <p className="muted">Run a pipeline to see its result and lineage here.</p>}
+          {runs.map((r) => (
+            <RunView key={r.id} run={r} />
+          ))}
+        </section>
+        <aside>
+          <Ps />
+          <VaultList items={items} onUpload={upload} />
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function RunView({ run }: { run: Run }) {
+  return (
+    <article className={`run ${run.state}`} data-testid="run">
+      <div className="cmd">
+        <span>$ {run.command}</span>
+        <span className={`badge ${run.state}`}>{run.state}</span>
+      </div>
+      {run.errors && (
+        <ul className="errors" role="alert">
+          {run.errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      {run.result && (
+        <>
+          <div className="result" data-testid="result">
+            <span className="type">{run.result.type}</span> {preview(run.result, 400)}
+          </div>
+          {run.lineage && <LineageView lineage={run.lineage} />}
+        </>
+      )}
+    </article>
+  );
+}
+
+/** The result's family tree, oldest ancestor first. */
+function LineageView({ lineage }: { lineage: Lineage }) {
+  const chain = [...lineage.ancestors].reverse().concat(lineage.item);
+  return (
+    <div className="lineage" data-testid="lineage">
+      <h3>Lineage</h3>
+      <ol>
+        {chain.map((item) => (
+          <li key={item.id}>
+            <span className="node">{item.producedBy ? `${item.producedBy.app}@${item.producedBy.version}` : item.name ?? 'source'}</span>
+            <span className="type">{item.type}</span>
+            <code title={item.id}>{item.id.slice(0, 8)}</code>
+            <span className="muted">{preview(item, 40)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function Ps() {
+  const procs = useSyncExternalStore(
+    (fn) => kernel.processes.subscribe(fn),
+    () => kernel.processes.list(),
+  );
+  return (
+    <section aria-label="Processes">
+      <h2>ps</h2>
+      {procs.length === 0 ? (
+        <p className="muted">No processes yet.</p>
+      ) : (
+        <table className="ps">
+          <thead>
+            <tr>
+              <th>run</th>
+              <th>step</th>
+              <th>app</th>
+              <th>status</th>
+              <th>in/out</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {procs.map((p) => (
+              <PsRow key={p.runId} p={p} />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function PsRow({ p }: { p: ProcessInfo }) {
+  const live = p.status === 'starting' || p.status === 'running';
+  return (
+    <tr data-testid="ps-row" data-app={p.app} data-status={p.status}>
+      <td>
+        <code title={p.runId}>{p.runId.slice(0, 8)}</code>
+      </td>
+      <td>{p.step}</td>
+      <td>
+        {p.app}@{p.version}
+      </td>
+      <td title={p.error ?? p.progress?.note}>
+        <span className={`badge ${p.status}`}>{p.status}</span>
+        {live && p.progress && <progress max={100} value={p.progress.pct} />}
+      </td>
+      <td>
+        {p.chunksIn}/{p.chunksOut}
+      </td>
+      <td>
+        {live && (
+          <button type="button" onClick={() => kernel.kill(p.runId)} aria-label={`kill ${p.app}`}>
+            kill
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function VaultList({ items, onUpload }: { items: VaultItem[]; onUpload: (f: FileList | null) => void }) {
+  return (
+    <section aria-label="Vault">
+      <h2>vault</h2>
+      <label className="upload">
+        Add text files <input type="file" accept="text/*,.txt,.md" multiple onChange={(e) => onUpload(e.target.files)} />
+      </label>
+      <ul className="vault">
+        {items.slice(0, 30).map((i) => (
+          <li key={i.id}>
+            <span className="node">{i.name ? `vault:${i.name}` : i.producedBy ? `${i.producedBy.app} output` : i.id.slice(0, 8)}</span>
+            <span className="type">{i.type}</span>
+            <span className="muted">{preview(i, 30)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function preview(item: VaultItem, max: number): string {
+  if (item.blobRef) return `[blob ${item.blobRef}]`;
+  const s = typeof item.data === 'string' ? JSON.stringify(item.data) : JSON.stringify(item.data ?? null);
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
