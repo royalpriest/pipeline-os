@@ -1,0 +1,17 @@
+{
+  "id": "highlights",
+  "version": "1.0.0",
+  "name": "Highlights",
+  "description": "Finds the moments in a transcript most worth cutting into short clips: hooks, specific content, emphasis, whole sentences.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Transcript",
+  "output": "Highlight[]",
+  "options": {
+    "top": { "type": "number", "default": 5, "min": 1, "max": 50, "integer": true, "description": "How many highlights to return" },
+    "min": { "type": "number", "default": 15, "min": 1, "max": 600, "description": "Shortest highlight, in seconds" },
+    "max": { "type": "number", "default": 60, "min": 1, "max": 600, "description": "Longest highlight, in seconds" }
+  },
+  "permissions": { "read": [], "network": false, "maxMemoryMB": 128 },
+  "runs": "local"
+}

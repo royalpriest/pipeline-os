@@ -60,7 +60,7 @@ export function App() {
     }
     refreshVault();
     const video = [...(files ?? [])].find(isVideo);
-    if (video) setCommand(`vault:${quote(video.name)} | transcribe`);
+    if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5`);
   }
 
   return (
@@ -124,6 +124,8 @@ function RunView({ run }: { run: Run }) {
         <>
           {run.result.type === 'Transcript' ? (
             <TranscriptView item={run.result} />
+          ) : run.result.type === 'Highlight[]' ? (
+            <HighlightsView item={run.result} />
           ) : (
             <div className="result" data-testid="result">
               <span className="type">{run.result.type}</span> {preview(run.result, 400)}
@@ -151,6 +153,35 @@ function TranscriptView({ item }: { item: VaultItem }) {
         {segments.map((s, i) => (
           <li key={i}>
             <time>{clock(s.start)}</time> {s.text}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+interface HighlightData {
+  start: number;
+  end: number;
+  score: number;
+  title?: string;
+}
+
+function HighlightsView({ item }: { item: VaultItem }) {
+  const list = (item.data ?? []) as HighlightData[];
+  return (
+    <div className="result highlights" data-testid="result">
+      <span className="type">Highlight[]</span> {list.length} highlights, best first
+      <ol>
+        {list.map((h, i) => (
+          <li key={i}>
+            <time>
+              {clock(h.start)}–{clock(h.end)}
+            </time>
+            <span className="score" title="score, 0–1">
+              {h.score.toFixed(2)}
+            </span>
+            {h.title}
           </li>
         ))}
       </ol>
@@ -270,6 +301,10 @@ function clock(sec: number): string {
 
 function preview(item: VaultItem, max: number): string {
   if (item.blobRef) return `[${item.type.toLowerCase()} in blob storage]`;
+  if (item.type === 'Highlight[]') {
+    const list = (item.data ?? []) as HighlightData[];
+    return list.map((h) => `${clock(h.start)} ${h.title ?? ''}`).join(' · ').slice(0, max);
+  }
   if (item.type === 'Transcript') {
     const text = ((item.data as { segments?: Segment[] }).segments ?? []).map((s) => s.text).join(' ');
     return text.length > max ? `${text.slice(0, max - 1)}…` : text;

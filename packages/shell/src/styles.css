@@ -252,7 +252,8 @@ code {
   font-size: 12px;
 }
 
-.transcript ol {
+.transcript ol,
+.highlights ol {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
@@ -261,12 +262,20 @@ code {
   overflow: auto;
 }
 
-.transcript li {
+.transcript li,
+.highlights li {
   padding: 2px 0;
 }
 
-.transcript time {
+.transcript time,
+.highlights time {
   color: var(--muted);
   margin-right: 8px;
   font-size: 12px;
+}
+
+.highlights .score {
+  color: var(--ok);
+  font-size: 12px;
+  margin-right: 8px;
 }
