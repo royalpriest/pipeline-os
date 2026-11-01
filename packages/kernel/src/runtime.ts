@@ -19,7 +19,7 @@ export interface RuntimeOptions {
   readyTimeoutMs?: number;
   /** After `kill`, how long the app gets to clean up before it is terminated. Default 100 ms. */
   killGraceMs?: number;
-  /** Source items are streamed in pieces this big (chars for Text, bytes for blobs). Default 64 KiB. */
+  /** Text source items are streamed in pieces this many characters long. Default 64 KiB. (Files go as one Blob.) */
   sourceChunkSize?: number;
 }
 
@@ -171,8 +171,10 @@ export class Runtime {
       if (!def.ok) throw new Error(def.message);
       const data = await internalizeBlobs(item.data, (path) => this.#d.vault.blobs.read(path));
       if (item.blobRef) {
-        const blob = await this.#d.vault.readBlob(item);
-        for (let at = 0; at < blob.size; at += size) ch.push(new Uint8Array(await blob.slice(at, at + size).arrayBuffer()));
+        // The whole file as one Blob: a cheap handle to OPFS, so the app can
+        // read just the parts it needs (a video's index, its audio track)
+        // instead of the kernel pushing every byte through postMessage.
+        ch.push(await this.#d.vault.readBlob(item));
       } else if (def.type.array) {
         const arr = Array.isArray(data) ? data : [];
         for (let at = 0; at < arr.length; at += 100) ch.push(arr.slice(at, at + 100));

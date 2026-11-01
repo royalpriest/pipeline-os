@@ -45,7 +45,7 @@ apps/
   upper/     Text → Text
   wordcount/ Text → Number
   sleep/     Text → Text after --ms (for ps and kill)
-  transcribe/ Video → Transcript: mp4box + WebCodecs for audio, Whisper (transformers.js) for text
+  transcribe/ Video → Transcript: Mediabunny + WebCodecs for audio, Whisper (transformers.js) for text
   highlights/ Transcript → Highlight[]: the best moments for short clips
   cut-shorts/ Highlight[] → Clip[]: trims, reframes and re-encodes each highlight from the source video
   caption/    Clip[] → Clip[]: burns the spoken words into each clip
@@ -140,7 +140,7 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 
 - No backpressure between steps yet; a high-water mark is needed for video.
 - cut-shorts reframes with a fixed centre crop; it doesn't follow faces or action yet.
-- transcribe reads MP4/MOV with AAC, Opus, MP3 or FLAC audio. Most recorders write the MP4 index at the end of the file, so the whole video is held in memory while its audio is extracted; very long streams need the app to read the vault Blob with random access instead (a kernel change).
+- transcribe reads MP4/MOV, WebM/MKV, MP3, WAV, OGG and FLAC, with whatever audio codecs the browser decodes. Stored videos reach apps as Blobs read with random access, so a long recording's size doesn't matter; Whisper itself peaks at about 1 GB on the CPU.
 - transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
 - Pipelines are linear: one source, one input per step.
 - Apps cannot read extra vault items yet, so `permissions.read` is validated but has nothing to grant.

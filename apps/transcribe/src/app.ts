@@ -1,6 +1,6 @@
 import { connect, type App, type Endpoint } from '@pipeline-os/app-sdk';
 import manifest from '../pipe.json' with { type: 'json' };
-import { AudioExtractor } from './audio.ts';
+import { extractAudio } from './audio.ts';
 import { WHISPER_RATE } from './resample.ts';
 import { countWindows, toTranscript, type Transcript } from './segments.ts';
 import { CHUNK_SEC, STRIDE_SEC, hasWebGpu, loadTranscriber, transcribe as run, type Device } from './whisper.ts';
@@ -12,7 +12,7 @@ type Loaded = { asr: Awaited<ReturnType<typeof loadTranscriber>>; device: Device
  * falling back to the CPU if the GPU path fails to load. `webgpu` and `cpu`
  * force one or the other (and fail rather than fall back).
  */
-async function loadModel(app: App<Uint8Array, Transcript>): Promise<Loaded> {
+async function loadModel(app: App<Blob | Uint8Array, Transcript>): Promise<Loaded> {
   // Only names the manifest lists; anything else is a miss, not a request.
   const known = new Set(Object.keys(manifest.assets));
   const lookup = (path: string) => (known.has(path) ? app.asset(path) : Promise.resolve(undefined));
@@ -34,13 +34,15 @@ async function loadModel(app: App<Uint8Array, Transcript>): Promise<Loaded> {
 }
 
 /**
- * Video → Transcript. Progress: 0–10 % reading the video, 10–15 % loading
+ * Video → Transcript. Progress: 0–10 % decoding the audio, 10–15 % loading
  * the model, 15–100 % transcribing (one step per 30 s window).
+ *
+ * A stored video arrives as one Blob and is read with random access; video
+ * streamed as byte chunks from an upstream app is gathered into a Blob first.
  */
 export function transcribe(endpoint?: Endpoint): void {
-  const app = connect<Uint8Array, Transcript>(endpoint);
-  const audio = new AudioExtractor();
-  let received = 0;
+  const app = connect<Blob | Uint8Array, Transcript>(endpoint);
+  const parts: (Blob | Uint8Array<ArrayBuffer>)[] = [];
   let lastBeat = 0;
 
   // Start loading the model (and downloading its weights) while the video streams in.
@@ -50,19 +52,18 @@ export function transcribe(endpoint?: Endpoint): void {
     model.catch(() => undefined); // surfaced in onEnd
   });
 
-  app.onInput((chunk) => {
-    audio.push(chunk);
-    received += chunk.byteLength;
-    const now = Date.now();
-    if (now - lastBeat > 500) {
-      lastBeat = now;
-      app.progress(Math.min(9, received / 1e8), `reading video (${(received / 1e6).toFixed(0)} MB)`);
-    }
-  });
+  app.onInput((chunk) => void parts.push(chunk as Blob | Uint8Array<ArrayBuffer>));
 
   app.onEnd(async () => {
-    app.progress(10, 'decoding audio');
-    const { samples, durationSec } = await audio.finish();
+    const file = parts.length === 1 && parts[0] instanceof Blob ? parts[0] : new Blob(parts);
+    app.progress(0, 'decoding audio');
+    const { samples, durationSec } = await extractAudio(file, (f) => {
+      const now = Date.now();
+      if (now - lastBeat > 500) {
+        lastBeat = now;
+        app.progress(10 * f, `decoding audio (${Math.round(100 * f)}%)`);
+      }
+    });
     if (!samples.length) return app.end({ segments: [] });
 
     app.progress(10, 'loading Whisper');

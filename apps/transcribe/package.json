@@ -3,12 +3,19 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/app.ts", "./pipe.json": "./pipe.json", "./worker": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc -p tsconfig.json", "assets": "node scripts/pin-assets.ts" },
+  "exports": {
+    ".": "./src/app.ts",
+    "./pipe.json": "./pipe.json",
+    "./worker": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "assets": "node scripts/pin-assets.ts"
+  },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@pipeline-os/app-sdk": "workspace:*",
-    "mp4box": "2.5.0"
+    "mediabunny": "1.65.0"
   },
   "devDependencies": {
     "@pipeline-os/types": "workspace:*"
