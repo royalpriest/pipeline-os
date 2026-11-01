@@ -85,6 +85,23 @@
         "name"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "request-item"
+        },
+        "itemType": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "itemType"
+      ],
+      "additionalProperties": false
     }
   ]
 }

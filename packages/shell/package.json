@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@pipeline-os/app-cut-shorts": "workspace:*",
     "@pipeline-os/app-highlights": "workspace:*",
     "@pipeline-os/app-sleep": "workspace:*",
     "@pipeline-os/app-transcribe": "workspace:*",

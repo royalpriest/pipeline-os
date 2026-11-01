@@ -24,6 +24,27 @@ export const AssetMessage = object(
   { type: literal('asset'), name: string({ minLength: 1 }), blob: blob(), error: string() },
   { optional: ['blob', 'error'] },
 );
+/**
+ * Answer to `request-item`: the nearest item of that type in the step's
+ * input lineage (its metadata, and its file if it has one), or why not.
+ */
+export const ItemMessage = object(
+  {
+    type: literal('item'),
+    itemType: string({ minLength: 1 }),
+    item: object({ id: string(), type: string(), name: string(), data: unknown(), createdAt: number() }, { optional: ['name', 'data'] }),
+    blob: blob(),
+    error: string(),
+  },
+  { optional: ['item', 'blob', 'error'] },
+);
+/**
+ * Read the nearest ancestor of the step's input with this type (e.g. the
+ * Video that some Highlights came from). Allowed only for types the
+ * manifest lists in `permissions.read`; the item becomes a parent of the
+ * step's output.
+ */
+export const RequestItemMessage = object({ type: literal('request-item'), itemType: string({ minLength: 1 }) });
 /** Ask for one of the manifest's assets by name (any `load` mode). */
 export const RequestAssetMessage = object({ type: literal('request-asset'), name: string({ minLength: 1 }) });
 
@@ -40,6 +61,7 @@ export const KernelToAppSchema = tagged('type', {
   input: InputMessage,
   kill: KillMessage,
   asset: AssetMessage,
+  item: ItemMessage,
 });
 export const AppToKernelSchema = tagged('type', {
   ready: ReadyMessage,
@@ -47,6 +69,7 @@ export const AppToKernelSchema = tagged('type', {
   progress: ProgressMessage,
   error: ErrorMessage,
   'request-asset': RequestAssetMessage,
+  'request-item': RequestItemMessage,
 });
 
 export type KernelToApp = Infer<typeof KernelToAppSchema>;
