@@ -227,13 +227,17 @@ describe('runtime: kill, failures and timeouts', () => {
 });
 
 describe('runtime: blobs', () => {
-  it('streams blob items and stores blob outputs in blob storage', async () => {
-    const { kernel, vault } = await testKernel({ sourceChunkSize: 4 });
+  it('hands a stored file to the next app as one Blob and stores what comes back', async () => {
+    const { kernel, vault } = await testKernel();
+    const seen: string[] = [];
     kernel.registry.register(textApp('copy-video', { input: 'Video', output: 'Video' }), {
       kind: 'inline',
       start: (port) => {
-        const app = connect<Uint8Array, Uint8Array>(port);
-        app.onInput((c) => app.emit(c));
+        const app = connect<Blob | Uint8Array, Blob | Uint8Array>(port);
+        app.onInput((c) => {
+          seen.push(c instanceof Blob ? `Blob(${c.size})` : `bytes(${c.byteLength})`);
+          app.emit(c);
+        });
         app.onEnd(() => app.end());
       },
     });
@@ -241,9 +245,30 @@ describe('runtime: blobs', () => {
     await vault.putBlob({ type: 'Video', name: 'v.mp4' }, new Blob([bytes]));
     const r = await kernel.run('vault:v.mp4 | copy-video');
     if (!r.ok || !('output' in r)) throw new Error(JSON.stringify(r));
+    expect(seen).toEqual(['Blob(10)']);
     expect(r.output.blobRef).toBeDefined();
-    expect(kernel.ps()[0]?.chunksIn).toBe(3);
     const out = new Uint8Array(await (await vault.readBlob(r.output)).arrayBuffer());
     expect([...out]).toEqual([...bytes]);
+  });
+
+  it('lets an app read just part of a file, and still stores byte-chunk output', async () => {
+    const { kernel, vault } = await testKernel();
+    kernel.registry.register(textApp('tail', { input: 'Video', output: 'Video' }), {
+      kind: 'inline',
+      start: (port) => {
+        const app = connect<Blob, Uint8Array>(port);
+        // Random access: only the last 3 bytes are read, then re-emitted as two byte chunks.
+        app.onInput(async (blob) => {
+          const end = new Uint8Array(await blob.slice(blob.size - 3).arrayBuffer());
+          app.emit(end.slice(0, 1));
+          app.emit(end.slice(1));
+        });
+        app.onEnd(() => app.end());
+      },
+    });
+    await vault.putBlob({ type: 'Video', name: 'big.mp4' }, new Blob([new Uint8Array(1000).map((_, i) => i % 256)]));
+    const r = await kernel.run('vault:big.mp4 | tail');
+    if (!r.ok || !('output' in r)) throw new Error(JSON.stringify(r));
+    expect([...new Uint8Array(await (await vault.readBlob(r.output)).arrayBuffer())]).toEqual([229, 230, 231]);
   });
 });

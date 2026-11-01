@@ -24,13 +24,18 @@ export interface TypeDef {
   combine: 'concat' | 'single' | 'bytes';
 }
 
-const bytes: Schema<Uint8Array> = {
+/**
+ * A piece of a file. Stored files reach the next app as one Blob (a cheap
+ * handle the app can read any part of); apps that produce bytes as they
+ * go send Uint8Array chunks.
+ */
+const bytes: Schema<Uint8Array | Blob> = {
   check(v, path, issues: Issue[]) {
-    if (v instanceof Uint8Array) return true;
-    issues.push({ path, message: 'expected Uint8Array' });
+    if (v instanceof Uint8Array || v instanceof Blob) return true;
+    issues.push({ path, message: 'expected a Blob or Uint8Array' });
     return false;
   },
-  json: () => ({ description: 'binary chunk (Uint8Array), not JSON' }),
+  json: () => ({ description: 'binary: a Blob or Uint8Array chunk, not JSON' }),
 };
 
 const seconds = number({ min: 0 });
@@ -57,7 +62,7 @@ export const catalogue: readonly TypeDef[] = [
   {
     name: 'Video',
     version: 1,
-    description: 'A video file. Streams as byte chunks stored in OPFS.',
+    description: 'A video file, stored in OPFS. Arrives as one Blob (random access) or as byte chunks.',
     storage: 'blob',
     value: bytes,
     combine: 'bytes',

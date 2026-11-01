@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ManifestSchema, defaultCatalogue, validate } from '@pipeline-os/types';
 import manifest from '../pipe.json' with { type: 'json' };
-import { webCodecsCodec } from './audio.ts';
 import { downmix, Resampler } from './resample.ts';
 import { countWindows, toTranscript } from './segments.ts';
 import { assetCache, CHUNK_SEC, MODEL, ORT_WASM, REVISION, STRIDE_SEC, VARIANTS } from './whisper.ts';
@@ -87,15 +86,6 @@ describe('transcript assembly', () => {
     // The 88 s test clip ran 4 windows in the browser.
     expect(countWindows(rate * 88, rate, CHUNK_SEC, STRIDE_SEC)).toBe(4);
     expect(countWindows(rate * 1800, rate, CHUNK_SEC, STRIDE_SEC)).toBe(90);
-  });
-});
-
-describe('codecs', () => {
-  it('maps mp4 codec strings to WebCodecs', () => {
-    expect(webCodecsCodec('mp4a.40.2')).toBe('mp4a.40.2');
-    expect(webCodecsCodec('Opus')).toBe('opus');
-    expect(webCodecsCodec('mp4a.6b')).toBe('mp3');
-    expect(webCodecsCodec('ac-3')).toBeUndefined();
   });
 });
 

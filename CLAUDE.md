@@ -58,7 +58,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /upper         # Phase 0 dummy: Text → Text (uppercase)
   /wordcount     # Phase 0 dummy: Text → Number
   /sleep         # Phase 0 dummy: Text → Text after a delay (for testing kill)
-  /transcribe    # Phase 1: Video → Transcript (mp4box + WebCodecs, Whisper via transformers.js)
+  /transcribe    # Phase 1: Video → Transcript (Mediabunny + WebCodecs for audio, Whisper via transformers.js)
   /highlights    # Phase 1: Transcript → Highlight[] (text heuristics, no model)
   /cut-shorts    # Phase 1: Highlight[] → Clip[] (reads the source Video; WebCodecs via Mediabunny)
   /caption       # Phase 1: Clip[] → Clip[] with burnt-in captions (reads the Transcript)
@@ -164,11 +164,12 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 
 ### Tasks
 - [x] Kernel-managed assets (`pipe.json` `assets`, verified + cached in OPFS) and an idle timeout instead of a wall-clock limit
-- [x] `transcribe`: Video → Transcript with Whisper base.en (q8, WASM, one thread). MP4/MOV with AAC/Opus/MP3/FLAC
+- [x] `transcribe`: Video → Transcript with Whisper base.en (q8, WASM, one thread)
 - [x] On-request assets (`"load": "request"`, `app.asset(name)`), so each device downloads only its own weights
 - [x] `transcribe` on WebGPU: `--device auto|webgpu|cpu` (auto picks WebGPU when there is an adapter, falls back to CPU). fp32 encoder + q4 decoder; works on any adapter (no shader-f16)
 - [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
-- [ ] Random-access reads of vault Blobs for apps, so long recordings don't sit in memory
+- [x] Random-access reads of vault Blobs for apps: stored files reach the next app as one Blob (a handle to OPFS), not streamed bytes; transcribe reads only the audio through Mediabunny, so a long recording no longer sits in memory (and WebM/MKV/MP3/WAV/OGG now work)
+- [ ] Whisper's peak memory is ~1 GB on the CPU path (model + ONNX Runtime); see whether weight copies can be avoided
 - [ ] Backpressure between steps
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
 - [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
