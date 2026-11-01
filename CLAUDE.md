@@ -179,7 +179,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [ ] Word-level timestamps from Whisper (`return_timestamps: 'word'`) so caption timing is exact rather than estimated
 - [ ] Bundle a caption font as an asset so clips look the same on every OS (system font stack today)
 - [x] `export`: Clip[] → File, one ZIP (stored, in-house writer) with the clips named after their titles, an .srt per clip and clips.csv; the shell offers it as a download
-- [ ] Family-tree view
+- [x] Family-tree view: any item's ancestors and descendants as a top-down graph (generations as rows, fan-out sideways, dashed curves for extra reads such as clips → source video); click a node to centre on it
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
 

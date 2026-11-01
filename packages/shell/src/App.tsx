@@ -3,6 +3,7 @@ import type { ProcessInfo, RunResult } from '@pipeline-os/kernel';
 import type { Lineage } from '@pipeline-os/vault';
 import type { VaultItem } from '@pipeline-os/types';
 import { kernel, vault } from './kernel.ts';
+import { FamilyTree } from './FamilyTree.tsx';
 
 const EXAMPLES = [
   'vault:hello.txt | upper | wordcount',
@@ -24,9 +25,14 @@ export function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [command, setCommand] = useState(EXAMPLES[0] as string);
   const [items, setItems] = useState<VaultItem[]>([]);
+  const [treeFor, setTreeFor] = useState<string>();
+  const [vaultVersion, setVaultVersion] = useState(0);
   const nextId = useRef(1);
 
-  const refreshVault = useCallback(() => void vault.list().then(setItems), []);
+  const refreshVault = useCallback(() => {
+    setVaultVersion((v) => v + 1);
+    void vault.list().then(setItems);
+  }, []);
   useEffect(refreshVault, [refreshVault]);
 
   const update = (id: number, patch: Partial<Run>) =>
@@ -92,21 +98,24 @@ export function App() {
 
       <div className="columns">
         <section aria-label="Output" className="output">
+          {treeFor && (
+            <FamilyTree itemId={treeFor} version={vaultVersion} preview={preview} onFocus={setTreeFor} onClose={() => setTreeFor(undefined)} />
+          )}
           {runs.length === 0 && <p className="muted">Run a pipeline to see its result and lineage here.</p>}
           {runs.map((r) => (
-            <RunView key={r.id} run={r} />
+            <RunView key={r.id} run={r} onTree={setTreeFor} />
           ))}
         </section>
         <aside>
           <Ps />
-          <VaultList items={items} onUpload={upload} />
+          <VaultList items={items} onUpload={upload} onTree={setTreeFor} />
         </aside>
       </div>
     </main>
   );
 }
 
-function RunView({ run }: { run: Run }) {
+function RunView({ run, onTree }: { run: Run; onTree: (id: string) => void }) {
   return (
     <article className={`run ${run.state}`} data-testid="run">
       <div className="cmd">
@@ -135,7 +144,7 @@ function RunView({ run }: { run: Run }) {
               <span className="type">{run.result.type}</span> {preview(run.result, 400)}
             </div>
           )}
-          {run.lineage && <LineageView lineage={run.lineage} />}
+          {run.lineage && <LineageView lineage={run.lineage} onTree={onTree} />}
         </>
       )}
     </article>
@@ -290,11 +299,16 @@ function FileView({ item }: { item: VaultItem }) {
 }
 
 /** The result's family tree, oldest first (an item can have several parents, e.g. clips: highlights + video). */
-function LineageView({ lineage }: { lineage: Lineage }) {
+function LineageView({ lineage, onTree }: { lineage: Lineage; onTree: (id: string) => void }) {
   const chain = [...lineage.ancestors, lineage.item].sort((a, b) => a.createdAt - b.createdAt);
   return (
     <div className="lineage" data-testid="lineage">
-      <h3>Lineage</h3>
+      <h3>
+        Lineage{' '}
+        <button type="button" className="link" onClick={() => onTree(lineage.item.id)} data-testid="open-tree">
+          family tree
+        </button>
+      </h3>
       <ol>
         {chain.map((item) => (
           <li key={item.id}>
@@ -371,7 +385,15 @@ function PsRow({ p }: { p: ProcessInfo }) {
   );
 }
 
-function VaultList({ items, onUpload }: { items: VaultItem[]; onUpload: (f: FileList | null) => void }) {
+function VaultList({
+  items,
+  onUpload,
+  onTree,
+}: {
+  items: VaultItem[];
+  onUpload: (f: FileList | null) => void;
+  onTree: (id: string) => void;
+}) {
   return (
     <section aria-label="Vault">
       <h2>vault</h2>
@@ -381,7 +403,9 @@ function VaultList({ items, onUpload }: { items: VaultItem[]; onUpload: (f: File
       <ul className="vault">
         {items.slice(0, 30).map((i) => (
           <li key={i.id}>
-            <span className="node">{i.name ? `vault:${i.name}` : i.producedBy ? `${i.producedBy.app} output` : i.id.slice(0, 8)}</span>
+            <button type="button" className="link node" onClick={() => onTree(i.id)} title="Show its family tree">
+              {i.name ? `vault:${i.name}` : i.producedBy ? `${i.producedBy.app} output` : i.id.slice(0, 8)}
+            </button>
             <span className="type">{i.type}</span>
             <span className="muted">{preview(i, 30)}</span>
           </li>
