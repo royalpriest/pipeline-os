@@ -29,6 +29,8 @@ export interface ProcessInfo {
   endedAt?: number;
   chunksIn: number;
   chunksOut: number;
+  /** Most chunks that ever waited in this step's input queue (bounded by flow control). */
+  queuePeak?: number;
   /** Vault item ids read (the piped input) and written (the output). */
   reads: string[];
   writes: string[];

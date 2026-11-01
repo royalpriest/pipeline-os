@@ -81,7 +81,7 @@ export function caption(endpoint?: Endpoint): void {
 
       const buffer = (output.target as BufferTarget).buffer;
       if (!buffer) throw new Error(`captioned clip ${i + 1} came out empty`);
-      app.emit([{ ...clip, mime: 'video/mp4', blob: new Blob([buffer], { type: 'video/mp4' }) }]);
+      await app.emit([{ ...clip, mime: 'video/mp4', blob: new Blob([buffer], { type: 'video/mp4' }) }]);
     }
     app.end();
   });

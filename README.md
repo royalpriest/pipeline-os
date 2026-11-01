@@ -59,6 +59,10 @@ apps/
 3. The runtime starts every step as a worker at once and streams chunks between them. Each output chunk is checked against the declared type. When a step finishes, its output goes to the vault with `parents` (its input item) and `producedBy` (app, version, runId).
 4. The first failure, timeout or kill stops the rest of the pipeline.
 
+## Flow control
+
+A slow step pauses the steps before it instead of letting their output pile up. Each app that opts in (the SDK does) has at most 8 input chunks in flight, acknowledging each once handled, and at most 16 of its output chunks wait for the next step; when the queue is full it runs out of credit and `await app.emit(...)` waits. Because an app's input handler is waiting, it stops acknowledging its own input, so the pause travels back to the source, which is read only as fast as the first app takes it. Files travel as Blobs, so a queue of 16 is a queue of handles, not of video bytes. Apps that don't opt in still work, without limits.
+
 ## Highlights
 
 `highlights --top 5 --min 15 --max 60` scores every run of consecutive transcript segments between `--min` and `--max` seconds and returns the best `--top` that don't overlap, best first, each with a 0–1 score and a title taken from its opening sentence. It works from the text alone, so it's instant and needs no download. The score combines:
@@ -138,7 +142,6 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 
 ## Known limits
 
-- No backpressure between steps yet; a high-water mark is needed for video.
 - cut-shorts reframes with a fixed centre crop; it doesn't follow faces or action yet.
 - transcribe reads MP4/MOV, WebM/MKV, MP3, WAV, OGG and FLAC, with whatever audio codecs the browser decodes. Stored videos reach apps as Blobs read with random access, so a long recording's size doesn't matter; Whisper itself peaks at about 1 GB on the CPU.
 - transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
