@@ -5,6 +5,7 @@ import sleep from '@pipeline-os/app-sleep/pipe.json';
 import transcribe from '@pipeline-os/app-transcribe/pipe.json';
 import highlights from '@pipeline-os/app-highlights/pipe.json';
 import cutShorts from '@pipeline-os/app-cut-shorts/pipe.json';
+import caption from '@pipeline-os/app-caption/pipe.json';
 // `?worker&url` makes Vite bundle each app as its own worker module and
 // give us its URL; the sandbox bootstrap imports it after lockdown.
 import upperUrl from '../../../apps/upper/src/index.ts?worker&url';
@@ -13,6 +14,7 @@ import sleepUrl from '../../../apps/sleep/src/index.ts?worker&url';
 import transcribeUrl from '../../../apps/transcribe/src/index.ts?worker&url';
 import highlightsUrl from '../../../apps/highlights/src/index.ts?worker&url';
 import cutShortsUrl from '../../../apps/cut-shorts/src/index.ts?worker&url';
+import captionUrl from '../../../apps/caption/src/index.ts?worker&url';
 
 /** First-party apps. Later: a manifest URL per app, loaded at runtime. */
 export const builtinApps: { manifest: unknown; source: AppSource }[] = [
@@ -22,4 +24,5 @@ export const builtinApps: { manifest: unknown; source: AppSource }[] = [
   { manifest: transcribe, source: { kind: 'url', url: transcribeUrl } },
   { manifest: highlights, source: { kind: 'url', url: highlightsUrl } },
   { manifest: cutShorts, source: { kind: 'url', url: cutShortsUrl } },
+  { manifest: caption, source: { kind: 'url', url: captionUrl } },
 ];
