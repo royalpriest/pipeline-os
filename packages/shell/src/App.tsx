@@ -398,7 +398,7 @@ function VaultList({
     <section aria-label="Vault">
       <h2>vault</h2>
       <label className="upload">
-        Add text or video files <input type="file" accept="text/*,.txt,.md,video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple onChange={(e) => onUpload(e.target.files)} />
+        Add text or video files <input type="file" accept="text/*,.txt,.md,video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.m4v,.webm,.mkv" multiple onChange={(e) => onUpload(e.target.files)} />
       </label>
       <ul className="vault">
         {items.slice(0, 30).map((i) => (
@@ -415,7 +415,7 @@ function VaultList({
   );
 }
 
-const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(f.name);
+const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name);
 const quote = (name: string) => (/^[^\s|"']+$/.test(name) ? name : JSON.stringify(name));
 
 function clock(sec: number): string {
