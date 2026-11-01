@@ -1,0 +1,16 @@
+{
+  "id": "export",
+  "version": "1.0.0",
+  "name": "Export",
+  "description": "Packs finished clips into one ZIP: the MP4s named after their titles, an .srt caption file for each, and a clips.csv for writing upload descriptions.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Clip[]",
+  "output": "File",
+  "options": {
+    "name": { "type": "string", "default": "shorts", "description": "Name of the ZIP (without .zip)" },
+    "srt": { "type": "boolean", "default": true, "description": "Include an .srt caption file for each clip" }
+  },
+  "permissions": { "read": ["Transcript", "Video"], "network": false, "maxMemoryMB": 512 },
+  "runs": "local"
+}
