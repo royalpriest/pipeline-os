@@ -119,7 +119,7 @@ interface VaultItem {
 | Direction | Message | Purpose |
 |---|---|---|
 | kernel → app | `init { runId, options, permissions, assets? }` | Start a run |
-| app → kernel | `ready` | Handshake done |
+| app → kernel | `ready { flow? }` | Handshake done; `flow: true` opts in to flow control |
 | kernel → app | `input { chunk, done }` | Stream input |
 | app → kernel | `output { chunk, done }` | Stream output |
 | app → kernel | `progress { pct, note }` | For the ps view |
@@ -128,9 +128,13 @@ interface VaultItem {
 | kernel → app | `asset { name, blob \| error }` | The requested asset, or why not |
 | app → kernel | `request-item { itemType }` | Read the nearest item of that type in the input's lineage (type must be in `permissions.read`) |
 | kernel → app | `item { itemType, item, blob? \| error }` | The item (and its file), or why not; it becomes a parent of the output |
+| app → kernel | `ack { n }` | Flow control: n input chunks handled, send more |
+| kernel → app | `credit { n }` | Flow control: the app may send n more output chunks |
 | kernel → app | `kill` | Stop the run |
 
 Validate every message against a schema. Drop unknown or malformed messages and log them.
+
+Flow control: an app that opts in gets at most `inputWindow` (8) unacknowledged input chunks, and at most `queueLimit` (16) of its output chunks wait for the next step; the SDK does all of this, and `await app.emit()` is what passes the pressure upstream. Apps that don't opt in are fed and drained without limits.
 
 Files inside JSON items: apps send and receive them as `blob` fields (Blobs); the vault stores `blobRef` paths instead and the kernel converts both ways.
 
@@ -171,7 +175,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] Random-access reads of vault Blobs for apps: stored files reach the next app as one Blob (a handle to OPFS), not streamed bytes; transcribe reads only the audio through Mediabunny, so a long recording no longer sits in memory (and WebM/MKV/MP3/WAV/OGG now work)
 - [x] Investigate Whisper's ~1 GB peak on the CPU path: no avoidable copies; it is ONNX Runtime's WASM heap (77 MB of weights → 282 MB heap → 406 MB while transcribing), freed when the step ends. Numbers and options in `docs/whisper-memory.md`
 - [ ] Decide (owner): keep base.en only, or add `--model tiny` (~30 % less memory, 2× faster, less accurate), optionally chosen automatically on low-memory devices
-- [ ] Backpressure between steps
+- [x] Backpressure between steps: credit-based flow control (`ready { flow }`, `ack`, `credit`); a slow step pauses the ones before it, back to the source; `ps` records each step's `queuePeak`
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
 - [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
 - [x] Lineage-scoped reads (`request-item`, `app.readItem(type)`) and files inside JSON items (`blob` ↔ `blobRef`)

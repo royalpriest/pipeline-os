@@ -19,6 +19,18 @@ export interface RuntimeOptions {
   readyTimeoutMs?: number;
   /** After `kill`, how long the app gets to clean up before it is terminated. Default 100 ms. */
   killGraceMs?: number;
+  /**
+   * Flow control, for apps that opt in (the SDK does). At most this many
+   * input chunks are in flight to an app before it acknowledges them.
+   * Default 8.
+   */
+  inputWindow?: number;
+  /**
+   * At most this many output chunks wait between two steps; a producer
+   * that gets ahead is paused (it runs out of credit) until the next step
+   * catches up. Default 16.
+   */
+  queueLimit?: number;
   /** Text source items are streamed in pieces this many characters long. Default 64 KiB. (Files go as one Blob.) */
   sourceChunkSize?: number;
 }
@@ -65,10 +77,26 @@ class Channel<T> implements AsyncIterable<T> {
   #closed = false;
   #error: unknown;
   #wake: (() => void) | undefined;
+  #spaceWaiters: (() => void)[] = [];
+  /** Called each time the consumer takes an item (the producer may send another). */
+  onTake: (() => void) | undefined;
+  /** Largest number of items that have waited at once, for tests and ps. */
+  peak = 0;
+
+  get length(): number {
+    return this.#items.length;
+  }
+
+  /** Resolves once fewer than `limit` items are waiting (or the channel closes). */
+  space(limit: number): Promise<void> {
+    if (this.#items.length < limit || this.#closed) return Promise.resolve();
+    return new Promise((r) => this.#spaceWaiters.push(r));
+  }
 
   push(item: T): void {
     if (this.#closed) return;
     this.#items.push(item);
+    this.peak = Math.max(this.peak, this.#items.length);
     this.#wake?.();
   }
   close(error?: unknown): void {
@@ -76,11 +104,15 @@ class Channel<T> implements AsyncIterable<T> {
     this.#closed = true;
     this.#error = error;
     this.#wake?.();
+    for (const w of this.#spaceWaiters.splice(0)) w();
   }
   async *[Symbol.asyncIterator](): AsyncIterator<T> {
     for (;;) {
       if (this.#items.length) {
-        yield this.#items.shift() as T;
+        const item = this.#items.shift() as T;
+        for (const w of this.#spaceWaiters.splice(0)) w();
+        this.onTake?.();
+        yield item;
         continue;
       }
       if (this.#closed) {
@@ -110,6 +142,8 @@ export class Runtime {
       readyTimeoutMs: 10_000,
       sourceChunkSize: 64 * 1024,
       killGraceMs: 100,
+      inputWindow: 8,
+      queueLimit: 16,
       ...deps.options,
     };
   }
@@ -146,7 +180,8 @@ export class Runtime {
     const settled: Promise<VaultItem>[] = [];
     for (const [i, app] of plan.apps.entries()) {
       const upstream = stages[i] as Stage;
-      const { stage, stop } = this.#startStep(app, runIds[i] as string, upstream, (f) => stopAll(stepNo(app), f));
+      const last = i === plan.apps.length - 1;
+      const { stage, stop } = this.#startStep(app, runIds[i] as string, upstream, (f) => stopAll(stepNo(app), f), !last);
       stages.push(stage);
       stops.push(stop);
       settled.push(stage.stored);
@@ -177,9 +212,16 @@ export class Runtime {
         ch.push(await this.#d.vault.readBlob(item));
       } else if (def.type.array) {
         const arr = Array.isArray(data) ? data : [];
-        for (let at = 0; at < arr.length; at += 100) ch.push(arr.slice(at, at + 100));
+        for (let at = 0; at < arr.length; at += 100) {
+          await ch.space(this.#opts.queueLimit);
+          ch.push(arr.slice(at, at + 100));
+        }
       } else if (def.def.combine === 'concat' && typeof data === 'string') {
-        for (let at = 0; at < data.length; at += size) ch.push(data.slice(at, at + size));
+        // Paced: only as fast as the first app takes it.
+        for (let at = 0; at < data.length; at += size) {
+          await ch.space(this.#opts.queueLimit);
+          ch.push(data.slice(at, at + size));
+        }
       } else if (data !== undefined) {
         ch.push(data);
       }
@@ -193,10 +235,26 @@ export class Runtime {
     runId: string,
     upstream: Stage,
     onFailure: (f: StepFailure) => void,
+    /** Whether another step reads this one's output (the last step's output is only stored). */
+    hasConsumer: boolean,
   ): { stage: Stage; stop: (f: StepFailure) => void } {
     const { processes, catalogue, permissions, launcher } = this.#d;
     const m = app.entry.manifest;
     const out = new Channel<unknown>();
+
+    // Flow control (only once the app opts in with ready { flow: true }).
+    let flow = false;
+    let inFlight = 0;
+    let ackWaiter: (() => void) | undefined;
+    const wakeAck = () => {
+      const w = ackWaiter;
+      ackWaiter = undefined;
+      w?.();
+    };
+    // Each chunk the next step takes frees a place in the queue: grant one more.
+    out.onTake = () => {
+      if (flow && state !== 'over') handle?.post({ type: 'credit', n: 1 });
+    };
     const chunks: unknown[] = [];
     let state: 'starting' | 'running' | 'finishing' | 'over' = 'starting';
     let handle: AppHandle | undefined;
@@ -218,6 +276,7 @@ export class Runtime {
       timers.forEach(clearTimeout);
       clearTimeout(idle);
       abort.abort();
+      wakeAck();
       if (handle && failure && failure.status !== 'failed') {
         // Tell the app, give it a moment, then cut it off regardless. The
         // kernel already ignores anything it sends from here on.
@@ -276,8 +335,15 @@ export class Runtime {
         case 'ready':
           if (state !== 'starting') return processes.log(runId, { kind: 'dropped', message: 'duplicate ready' });
           state = 'running';
+          flow = msg.flow === true;
+          // A queue's worth of credit to start; the last step's output is only stored, so it needn't wait.
+          if (flow) handle?.post({ type: 'credit', n: hasConsumer ? this.#opts.queueLimit : 2 ** 30 });
           processes.update(runId, { status: 'running' });
           void pump();
+          return;
+        case 'ack':
+          inFlight = Math.max(0, inFlight - msg.n);
+          wakeAck();
           return;
         case 'progress':
           processes.update(runId, { progress: { pct: msg.pct, ...(msg.note !== undefined && { note: msg.note }) } });
@@ -334,6 +400,12 @@ export class Runtime {
       try {
         for await (const chunk of upstream.out) {
           if (state !== 'running') return;
+          // Wait while the app has a full window of unhandled chunks.
+          while (flow && inFlight >= this.#opts.inputWindow && state === 'running') {
+            await new Promise<void>((r) => (ackWaiter = r));
+          }
+          if (state !== 'running') return;
+          if (flow) inFlight++;
           chunksIn++;
           // Cloned, not transferred: the upstream step still needs its copy to store.
           handle?.post({ type: 'input', chunk, done: false });
@@ -341,7 +413,7 @@ export class Runtime {
         }
         if (state === 'running') {
           handle?.post({ type: 'input', done: true });
-          processes.update(runId, { chunksIn });
+          processes.update(runId, { chunksIn, queuePeak: upstream.out.peak });
           feeding = false;
           touch();
         }

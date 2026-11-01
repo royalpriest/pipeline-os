@@ -153,6 +153,23 @@
         "itemType"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "credit"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "n"
+      ],
+      "additionalProperties": false
     }
   ]
 }

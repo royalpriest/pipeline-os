@@ -7,8 +7,11 @@
  *   app.onEnd(() => app.end());
  *
  * The SDK does the handshake (init → ready), validates every kernel message,
- * runs handlers one at a time in arrival order, and turns thrown errors into
- * an `error` message so the kernel fails the step.
+ * runs handlers one at a time in arrival order, turns thrown errors into an
+ * `error` message so the kernel fails the step, and does flow control:
+ * it acknowledges each input chunk once its handler has finished, and holds
+ * output until the kernel grants credit. `await app.emit(...)` in a handler
+ * to let a slow next step pause this one.
  */
 import {
   formatIssues,
@@ -60,9 +63,14 @@ export interface App<In, Out> {
   onEnd(fn: Handler<[]>): void;
   onKill(fn: () => void): void;
 
-  emit(chunk: Out): void;
+  /**
+   * Send a chunk downstream. Resolves once it has been sent: if the next
+   * step is behind, that waits until it catches up (flow control). Await it
+   * in onInput to pass that pressure back upstream.
+   */
+  emit(chunk: Out): Promise<void>;
   /** Send the final (optional) chunk and finish the step. */
-  end(chunk?: Out): void;
+  end(chunk?: Out): Promise<void>;
   /** 0–100, shown in the ps view. */
   progress(pct: number, note?: string): void;
   fail(message: string): void;
@@ -83,6 +91,27 @@ export function connect<In = unknown, Out = unknown>(
   let init: InitMsg | undefined;
   let finished = false;
   let queue: Promise<void> = Promise.resolve();
+
+  // Flow control: output chunks wait in order until the kernel grants credit.
+  let credit = 0;
+  const outbox: { msg: AppToKernel & { type: 'output' }; resolve: () => void; reject: (e: Error) => void }[] = [];
+  const flush = () => {
+    for (;;) {
+      const next = outbox[0];
+      if (!next) return;
+      const costs = next.msg.chunk !== undefined;
+      if (costs && credit <= 0) return;
+      if (costs) credit--;
+      outbox.shift();
+      post(next.msg);
+      next.resolve();
+    }
+  };
+  const send = (msg: AppToKernel & { type: 'output' }) =>
+    new Promise<void>((resolve, reject) => {
+      outbox.push({ msg, resolve, reject });
+      flush();
+    });
 
   const post = (msg: AppToKernel) => {
     if (finished) {
@@ -117,13 +146,17 @@ export function connect<In = unknown, Out = unknown>(
         init = msg;
         run(async () => {
           for (const h of handlers.init) await h(msg);
-          endpoint.postMessage({ type: 'ready' } satisfies AppToKernel);
+          endpoint.postMessage({ type: 'ready', flow: true } satisfies AppToKernel);
         });
         return;
       case 'input':
         if (!init) return console.warn('[app-sdk] dropped input before init');
         run(async () => {
-          if (msg.chunk !== undefined) for (const h of handlers.input) await h(msg.chunk as In);
+          if (msg.chunk !== undefined) {
+            for (const h of handlers.input) await h(msg.chunk as In);
+            // Handled: the kernel may send the next chunk.
+            if (!finished) endpoint.postMessage({ type: 'ack', n: 1 } satisfies AppToKernel);
+          }
           if (msg.done) for (const h of handlers.end) await h();
         });
         return;
@@ -147,8 +180,13 @@ export function connect<In = unknown, Out = unknown>(
         }
         return;
       }
+      case 'credit':
+        credit += msg.n;
+        flush();
+        return;
       case 'kill':
         abort.abort();
+        for (const o of outbox.splice(0)) o.reject(new Error('killed'));
         for (const r of requested.values()) r.reject(new Error('killed'));
         for (const r of reads.values()) r.reject(new Error('killed'));
         for (const h of handlers.kill) h();
@@ -207,8 +245,8 @@ export function connect<In = unknown, Out = unknown>(
     onInput: (fn) => void handlers.input.push(fn),
     onEnd: (fn) => void handlers.end.push(fn),
     onKill: (fn) => void handlers.kill.push(fn),
-    emit: (chunk) => post({ type: 'output', chunk, done: false }),
-    end: (chunk) => post(chunk === undefined ? { type: 'output', done: true } : { type: 'output', chunk, done: true }),
+    emit: (chunk) => send({ type: 'output', chunk, done: false }),
+    end: (chunk) => send(chunk === undefined ? { type: 'output', done: true } : { type: 'output', chunk, done: true }),
     progress: (pct, note) =>
       post({ type: 'progress', pct: Math.max(0, Math.min(100, pct)), ...(note !== undefined && { note }) }),
     fail: (message) => post({ type: 'error', message }),
