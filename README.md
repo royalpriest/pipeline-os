@@ -26,7 +26,7 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
-You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5 | cut-shorts`. The clips play in the result and can be downloaded. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
+You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5 | cut-shorts | caption`. The clips play in the result and can be downloaded. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
 
 `node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
 
@@ -48,6 +48,7 @@ apps/
   transcribe/ Video → Transcript: mp4box + WebCodecs for audio, Whisper (transformers.js) for text
   highlights/ Transcript → Highlight[]: the best moments for short clips
   cut-shorts/ Highlight[] → Clip[]: trims, reframes and re-encodes each highlight from the source video
+  caption/    Clip[] → Clip[]: burns the spoken words into each clip
 ```
 
 ## How a run works
@@ -78,6 +79,10 @@ It is a first version, tuned on synthetic transcripts; expect to adjust the weig
 `cut-shorts --aspect 9:16 --fit cover --pad 0.3` reads the source video (the nearest Video in the highlights' lineage, which its manifest is allowed to read), then trims each highlight (plus `--pad` seconds either side), reframes it and re-encodes it with WebCodecs, via [Mediabunny](https://mediabunny.dev). `cover` crops the centre to fill the frame; `contain` keeps the whole picture with bars. Output is the platform size (1080×1920 for 9:16) or the source's own pixels if smaller; it never upscales. The video is read from its Blob with random access, so long recordings don't sit in memory.
 
 Codecs: H.264 video, and AAC audio where the browser can encode it (Chrome on macOS and Windows), otherwise Opus. Linux Chromium has no AAC encoder; check that your upload target accepts Opus in MP4.
+
+## Caption
+
+`caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. Whisper times segments, not words, so word times are estimated by sharing each segment's time among its words by length; word-level timestamps would make this exact.
 
 ## Assets
 

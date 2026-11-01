@@ -61,6 +61,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /transcribe    # Phase 1: Video → Transcript (mp4box + WebCodecs, Whisper via transformers.js)
   /highlights    # Phase 1: Transcript → Highlight[] (text heuristics, no model)
   /cut-shorts    # Phase 1: Highlight[] → Clip[] (reads the source Video; WebCodecs via Mediabunny)
+  /caption       # Phase 1: Clip[] → Clip[] with burnt-in captions (reads the Transcript)
 ```
 
 ## Key formats
@@ -173,7 +174,10 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] Lineage-scoped reads (`request-item`, `app.readItem(type)`) and files inside JSON items (`blob` ↔ `blobRef`)
 - [x] `cut-shorts`: Highlight[] → Clip[] with `--aspect 9:16|1:1|16:9`, `--fit cover|contain`, `--pad`. WebCodecs via Mediabunny (not ffmpeg.wasm: hardware encoders, no 30 MB download, no nested worker). H.264 + AAC where the browser can encode it, else Opus
 - [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
-- [ ] `caption`, `export`
+- [x] `caption`: Clip[] → Clip[] with burnt-in Shorts-style captions (`--words`, `--position`, `--case`); current word highlighted; word times estimated from Whisper segments
+- [ ] Word-level timestamps from Whisper (`return_timestamps: 'word'`) so caption timing is exact rather than estimated
+- [ ] Bundle a caption font as an asset so clips look the same on every OS (system font stack today)
+- [ ] `export`
 - [ ] Family-tree view
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
