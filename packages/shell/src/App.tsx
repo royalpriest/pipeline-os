@@ -128,6 +128,8 @@ function RunView({ run }: { run: Run }) {
             <HighlightsView item={run.result} />
           ) : run.result.type === 'Clip[]' ? (
             <ClipsView item={run.result} />
+          ) : run.result.type === 'File' ? (
+            <FileView item={run.result} />
           ) : (
             <div className="result" data-testid="result">
               <span className="type">{run.result.type}</span> {preview(run.result, 400)}
@@ -226,6 +228,9 @@ function ClipsView({ item }: { item: VaultItem }) {
   return (
     <div className="result clips" data-testid="result">
       <span className="type">Clip[]</span> {clips.length} clips
+      <p className="muted hint">
+        Add <code>| export</code> to the pipeline to get them all in one ZIP, with an .srt caption file each and a clips.csv.
+      </p>
       <ol>
         {clips.map((c, i) => (
           <li key={i}>
@@ -244,6 +249,42 @@ function ClipsView({ item }: { item: VaultItem }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+interface FileData {
+  name: string;
+  mime: string;
+  size: number;
+  blobRef?: string;
+}
+
+/** A file to take away (e.g. the export ZIP), downloaded straight from blob storage. */
+function FileView({ item }: { item: VaultItem }) {
+  const file = item.data as FileData;
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    let made: string | undefined;
+    if (file.blobRef)
+      void vault.blobs.read(file.blobRef).then((b) => {
+        made = URL.createObjectURL(b);
+        if (live) setUrl(made);
+      });
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [item.id]); // the file belongs to the item, so its id is the dependency
+  return (
+    <div className="result file" data-testid="result">
+      <span className="type">File</span> {file.name} ({(file.size / 1e6).toFixed(1)} MB){' '}
+      {url && (
+        <a href={url} download={file.name} data-testid="download">
+          download
+        </a>
+      )}
     </div>
   );
 }
@@ -360,6 +401,7 @@ function clock(sec: number): string {
 
 function preview(item: VaultItem, max: number): string {
   if (item.blobRef) return `[${item.type.toLowerCase()} in blob storage]`;
+  if (item.type === 'File') return `${(item.data as FileData).name}`;
   if (item.type === 'Clip[]') return `${((item.data ?? []) as ClipData[]).length} clips`;
   if (item.type === 'Highlight[]') {
     const list = (item.data ?? []) as HighlightData[];

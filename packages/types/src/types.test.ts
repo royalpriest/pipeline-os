@@ -98,7 +98,7 @@ describe('type catalogue', () => {
   });
 
   it('starts with the Phase 0 types', () => {
-    expect(cat.list().map((t) => t.name)).toEqual(['Text', 'Number', 'Video', 'Transcript', 'Highlight', 'Clip']);
+    expect(cat.list().map((t) => t.name)).toEqual(['Text', 'Number', 'Video', 'Transcript', 'Highlight', 'Clip', 'File']);
   });
 
   it('matches name, major and array-ness', () => {
