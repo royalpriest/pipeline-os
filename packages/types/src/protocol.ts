@@ -19,6 +19,8 @@ export const InitMessage = object({
 }, { optional: ['assets'] });
 export const InputMessage = object({ type: literal('input'), chunk: unknown(), done: boolean() }, { optional: ['chunk'] });
 export const KillMessage = object({ type: literal('kill') });
+/** Flow control: the app may send this many more output chunks. */
+export const CreditMessage = object({ type: literal('credit'), n: number({ min: 1, integer: true }) });
 /** Answer to `request-asset`: the Blob, or why it couldn't be had. */
 export const AssetMessage = object(
   { type: literal('asset'), name: string({ minLength: 1 }), blob: blob(), error: string() },
@@ -48,7 +50,14 @@ export const RequestItemMessage = object({ type: literal('request-item'), itemTy
 /** Ask for one of the manifest's assets by name (any `load` mode). */
 export const RequestAssetMessage = object({ type: literal('request-asset'), name: string({ minLength: 1 }) });
 
-export const ReadyMessage = object({ type: literal('ready') });
+/**
+ * `flow: true` opts in to flow control: the app acknowledges each input
+ * chunk once handled (`ack`) and sends output only while it has credit
+ * (`credit`). Apps that don't opt in are fed and drained without limits.
+ */
+export const ReadyMessage = object({ type: literal('ready'), flow: boolean() }, { optional: ['flow'] });
+/** Flow control: this many input chunks have been handled. */
+export const AckMessage = object({ type: literal('ack'), n: number({ min: 1, integer: true }) });
 export const OutputMessage = object({ type: literal('output'), chunk: unknown(), done: boolean() }, { optional: ['chunk'] });
 export const ProgressMessage = object(
   { type: literal('progress'), pct: number({ min: 0, max: 100 }), note: string() },
@@ -62,6 +71,7 @@ export const KernelToAppSchema = tagged('type', {
   kill: KillMessage,
   asset: AssetMessage,
   item: ItemMessage,
+  credit: CreditMessage,
 });
 export const AppToKernelSchema = tagged('type', {
   ready: ReadyMessage,
@@ -70,6 +80,7 @@ export const AppToKernelSchema = tagged('type', {
   error: ErrorMessage,
   'request-asset': RequestAssetMessage,
   'request-item': RequestItemMessage,
+  ack: AckMessage,
 });
 
 export type KernelToApp = Infer<typeof KernelToAppSchema>;

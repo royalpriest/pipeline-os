@@ -86,7 +86,7 @@ export function cutShorts(endpoint?: Endpoint): void {
 
       const buffer = (output.target as BufferTarget).buffer;
       if (!buffer) throw new Error(`clip ${i + 1} came out empty`);
-      app.emit([
+      await app.emit([
         {
           source: item.id,
           start: range.start,
