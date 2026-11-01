@@ -76,6 +76,7 @@ export default defineConfig({
       '@pipeline-os/app-transcribe > @huggingface/transformers',
       '@pipeline-os/app-transcribe > mp4box',
       '@pipeline-os/app-cut-shorts > mediabunny',
+      '@pipeline-os/app-caption > mediabunny',
     ],
   },
   server: { fs: { allow: ['../..'] } },

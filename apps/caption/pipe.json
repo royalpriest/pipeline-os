@@ -1,0 +1,17 @@
+{
+  "id": "caption",
+  "version": "1.0.0",
+  "name": "Caption",
+  "description": "Burns the spoken words into each clip, a few at a time, with the current word highlighted.",
+  "entry": "./src/index.ts",
+  "kind": "worker",
+  "input": "Clip[]",
+  "output": "Clip[]",
+  "options": {
+    "words": { "type": "number", "default": 3, "min": 1, "max": 8, "integer": true, "description": "Words on screen at once" },
+    "position": { "type": "enum", "values": ["top", "middle", "bottom"], "default": "bottom", "description": "Where the captions sit" },
+    "case": { "type": "enum", "values": ["upper", "as-spoken"], "default": "upper", "description": "UPPERCASE (the usual Shorts look) or as transcribed" }
+  },
+  "permissions": { "read": ["Transcript"], "network": false, "maxMemoryMB": 1024 },
+  "runs": "local"
+}

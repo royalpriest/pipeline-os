@@ -60,7 +60,7 @@ export function App() {
     }
     refreshVault();
     const video = [...(files ?? [])].find(isVideo);
-    if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5 | cut-shorts`);
+    if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5 | cut-shorts | caption`);
   }
 
   return (
