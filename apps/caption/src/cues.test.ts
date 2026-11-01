@@ -35,6 +35,28 @@ describe('wordsForClip', () => {
     }
   });
 
+  it("uses the transcript's own word times when it has them", () => {
+    const timed = [
+      {
+        start: 10,
+        end: 14,
+        text: 'And so Americans,',
+        words: [
+          { start: 10.5, end: 10.8, text: 'And' },
+          { start: 10.8, end: 11.2, text: 'so' },
+          { start: 11.2, end: 13.6, text: 'Americans,' },
+        ],
+      },
+    ];
+    expect(wordsForClip(timed, 10, 30)).toEqual([
+      { text: 'And', start: 0.5, end: 0.8 },
+      { text: 'so', start: 0.8, end: 1.2 },
+      { text: 'Americans,', start: 1.2, end: 3.6 },
+    ]);
+    // Same edge rule: in a clip of 10.7–12, "And" (middle 10.65) and "Americans," (middle 12.4) fall outside.
+    expect(wordsForClip(timed, 10.7, 12).map((w) => w.text)).toEqual(['so']);
+  });
+
   it('returns nothing for a clip with no speech', () => {
     expect(wordsForClip(segments, 30, 40)).toEqual([]);
   });

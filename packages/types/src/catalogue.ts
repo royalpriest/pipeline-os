@@ -40,7 +40,14 @@ const bytes: Schema<Uint8Array | Blob> = {
 
 const seconds = number({ min: 0 });
 
-export const TranscriptSegment = object({ start: seconds, end: seconds, text: string() });
+/** One spoken word, with its own time (from Whisper's cross-attention alignment). */
+export const TranscriptWord = object({ start: seconds, end: seconds, text: string() });
+
+/** Roughly a sentence. `words`, when present, are the segment's words with their own times. */
+export const TranscriptSegment = object(
+  { start: seconds, end: seconds, text: string(), words: array(TranscriptWord) },
+  { optional: ['words'] },
+);
 
 export const catalogue: readonly TypeDef[] = [
   {
@@ -70,7 +77,7 @@ export const catalogue: readonly TypeDef[] = [
   {
     name: 'Transcript',
     version: 1,
-    description: 'Timed text for a media item.',
+    description: 'Timed text for a media item: segments (about a sentence each), optionally with per-word times.',
     storage: 'json',
     value: object(
       { language: string(), segments: array(TranscriptSegment) },

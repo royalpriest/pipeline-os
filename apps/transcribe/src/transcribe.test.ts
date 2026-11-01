@@ -44,35 +44,94 @@ describe('resampling', () => {
 });
 
 describe('transcript assembly', () => {
-  it('maps Whisper chunks to segments, filling missing ends and dropping non-speech', () => {
+  const w = (start: number | null, end: number | null, text: string) => ({ timestamp: [start, end] as [number | null, number | null], text });
+  const words = (t: ReturnType<typeof toTranscript>) => t.segments.map((s) => s.words?.map((x) => x.text).join(' '));
+
+  it('keeps each word with its own time and groups words into sentences', () => {
     const t = toTranscript(
       {
         text: '...',
         chunks: [
-          { timestamp: [0, 4.2], text: ' And so my fellow Americans,' },
-          { timestamp: [4.2, 6], text: ' [BLANK_AUDIO]' },
-          { timestamp: [6, null], text: ' ask not' },
-          { timestamp: [9.5, null], text: ' what your country can do ' },
-          { timestamp: [10, 11], text: '   ' },
+          w(0.52, 0.76, ' And'),
+          w(0.76, 1.14, ' so'),
+          w(1.14, 3.52, ' Americans,'),
+          w(3.52, 4.2, ' ask'),
+          w(4.2, 5.48, ' not.'),
+          w(5.6, 6, ' Ask'),
+          w(6, null, ' what'),
+          w(6.5, 7, ' you'),
         ],
       },
-      11.02,
+      7.5,
       'en',
     );
     expect(t).toEqual({
       language: 'en',
       segments: [
-        { start: 0, end: 4.2, text: 'And so my fellow Americans,' },
-        { start: 6, end: 9.5, text: 'ask not' },
-        { start: 9.5, end: 10, text: 'what your country can do' },
+        {
+          start: 0.52,
+          end: 5.48,
+          text: 'And so Americans, ask not.',
+          words: [
+            { start: 0.52, end: 0.76, text: 'And' },
+            { start: 0.76, end: 1.14, text: 'so' },
+            { start: 1.14, end: 3.52, text: 'Americans,' },
+            { start: 3.52, end: 4.2, text: 'ask' },
+            { start: 4.2, end: 5.48, text: 'not.' },
+          ],
+        },
+        {
+          start: 5.6,
+          end: 7,
+          text: 'Ask what you',
+          words: [
+            { start: 5.6, end: 6, text: 'Ask' },
+            // A missing end becomes the next word's start.
+            { start: 6, end: 6.5, text: 'what' },
+            { start: 6.5, end: 7, text: 'you' },
+          ],
+        },
       ],
     });
     expect(defaultCatalogue.checkChunk('Transcript', t)).toEqual({ ok: true });
   });
 
-  it('clamps times into the audio and handles text-only output', () => {
-    expect(toTranscript({ text: 'hi', chunks: [{ timestamp: [-1, 99], text: 'hi' }] }, 5).segments).toEqual([
-      { start: 0, end: 5, text: 'hi' },
+  it('drops non-speech tags, even when Whisper splits them over several words', () => {
+    const t = toTranscript(
+      { text: '...', chunks: [w(0, 1, ' [BLANK_AUDIO]'), w(1, 2, ' Hello'), w(2, 2.5, ' (upbeat'), w(2.5, 3, ' music)'), w(3, 4, ' there.'), w(4, 5, '  ')] },
+      5,
+    );
+    // The music filled 2–3 s, a real pause, so the words land in two segments.
+    expect(words(t)).toEqual(['Hello', 'there.']);
+  });
+
+  it('breaks at a pause, and splits long run-on speech at the last comma', () => {
+    const pause = toTranscript({ text: '', chunks: [w(0, 1, ' one'), w(2.5, 3, ' two')] }, 3);
+    expect(words(pause)).toEqual(['one', 'two']);
+
+    // 20 words, 1 s each, no full stop: a comma after word 8 is where it splits.
+    const runOn = Array.from({ length: 20 }, (_, i) => w(i, i + 1, i === 7 ? ' w7,' : ` w${i}`));
+    const t = toTranscript({ text: '', chunks: runOn }, 20);
+    expect(t.segments.map((s) => [s.start, s.end])).toEqual([
+      [0, 8],
+      [8, 20],
+    ]);
+    // With no comma at all, it splits hard at 12 s.
+    const flat = toTranscript({ text: '', chunks: Array.from({ length: 20 }, (_, i) => w(i, i + 1, ` w${i}`)) }, 20);
+    expect(flat.segments.map((s) => [s.start, s.end])).toEqual([
+      [0, 12],
+      [12, 20],
+    ]);
+  });
+
+  it('clamps times into the audio, keeps them in order, and handles text-only output', () => {
+    expect(toTranscript({ text: 'hi', chunks: [w(-1, 99, 'hi')] }, 5).segments).toEqual([
+      { start: 0, end: 5, text: 'hi', words: [{ start: 0, end: 5, text: 'hi' }] },
+    ]);
+    const backwards = toTranscript({ text: '', chunks: [w(2, 3, ' a'), w(1, null, ' b')] }, 4);
+    expect(backwards.segments[0]?.words).toEqual([
+      { start: 2, end: 3, text: 'a' },
+      { start: 2, end: 4, text: 'b' },
     ]);
     expect(toTranscript({ text: ' hello ' }, 3).segments).toEqual([{ start: 0, end: 3, text: 'hello' }]);
     expect(toTranscript({ text: '' }, 3).segments).toEqual([]);

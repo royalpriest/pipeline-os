@@ -75,10 +75,25 @@ if (!video) {
     globalThis.pipelineOS.kernel.ps().flatMap((p) => p.log.filter((l) => l.kind === 'read').map((l) => l.message)),
   );
   console.log('\n--- reads ---\n' + notes.join('\n'));
+  // Word times: the newest transcript should have one for every word.
+  const words = await page.evaluate(async () => {
+    const [t] = await globalThis.pipelineOS.vault.list({ type: 'Transcript', limit: 1 });
+    const segs = t?.data?.segments ?? [];
+    const all = segs.flatMap((s) => s.words ?? []);
+    return { segments: segs.length, untimed: segs.filter((s) => !s.words?.length).length, count: all.length, first: all.slice(0, 6) };
+  });
+  if (words.segments) {
+    const fmt = (w) => `${w.text} ${w.start.toFixed(2)}–${w.end.toFixed(2)}`;
+    console.log(`\n--- word times ---\n${words.count} words in ${words.segments} segments: ${words.first.map(fmt).join(', ')}…`);
+  }
   await browser.close();
   if (!run.includes('done')) process.exit(1);
   if (clips.some((c) => c.error || !c.width)) {
     console.error('a clip did not play');
+    process.exit(1);
+  }
+  if (words.untimed) {
+    console.error(`${words.untimed} transcript segments have no word times`);
     process.exit(1);
   }
   if (expected && !run.toLowerCase().includes(expected.toLowerCase())) {
