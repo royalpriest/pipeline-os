@@ -1,39 +1,102 @@
 /** The catalogue's Transcript@1 shape. */
+export interface Word {
+  start: number;
+  end: number;
+  text: string;
+}
 export interface Segment {
   start: number;
   end: number;
   text: string;
+  words?: Word[];
 }
 export interface Transcript {
   language?: string;
   segments: Segment[];
 }
 
-/** What the transformers.js ASR pipeline returns with `return_timestamps: true`. */
+/** What the transformers.js ASR pipeline returns with `return_timestamps: 'word'`: one chunk per word. */
 export interface AsrOutput {
   text: string;
   chunks?: { timestamp: [number | null, number | null]; text: string }[];
 }
 
+/** Where segments break: after a sentence, at a pause, or once one runs this long. */
+export const SEGMENT = { pauseSec: 1, maxSec: 12 } as const;
+
 const round = (x: number) => Math.round(x * 100) / 100;
+const sentenceEnd = /[.!?…]["')\]]*$/;
+const clauseEnd = /[,;:—–-]["')\]]*$/;
 
 /**
- * Turn Whisper's chunks into transcript segments: trims text, drops empty
- * and non-speech chunks ("[BLANK_AUDIO]", "(music)"), fills a missing end
- * with the next start or the audio's end, and keeps times inside the audio.
+ * Turn Whisper's word chunks into a transcript: words with their own times,
+ * grouped into segments of about a sentence.
+ *
+ * Cleans up on the way: trims words, drops non-speech tags ("[BLANK_AUDIO]",
+ * "(music)", even when Whisper splits them over several words), fills a
+ * missing end with the next start or the audio's end, keeps times inside the
+ * audio and in order.
+ *
+ * A segment ends after a word that ends a sentence, before a pause of
+ * `SEGMENT.pauseSec`, or when it would run past `SEGMENT.maxSec` (at the last
+ * comma if there is one, so long run-on speech still splits at a clause).
  */
 export function toTranscript(out: AsrOutput, durationSec: number, language?: string): Transcript {
-  const chunks = out.chunks ?? (out.text.trim() ? [{ timestamp: [0, durationSec] as [number, number], text: out.text }] : []);
-  const segments: Segment[] = [];
+  const lang = language ? { language } : {};
+  if (!out.chunks) {
+    // No timings at all: one untimed segment for the whole audio.
+    const text = out.text.trim();
+    return { ...lang, segments: text ? [{ start: 0, end: round(durationSec), text }] : [] };
+  }
+  const chunks = out.chunks;
+  const clamp = (x: number) => Math.min(Math.max(0, x), durationSec);
+
+  const words: Word[] = [];
+  let inTag: string | undefined;
   chunks.forEach((c, i) => {
-    const text = c.text.trim();
-    if (!text || /^[[(][^\])]*[\])]$/.test(text)) return;
-    const start = Math.min(Math.max(0, c.timestamp[0] ?? 0), durationSec);
-    const nextStart = chunks[i + 1]?.timestamp[0];
-    const end = Math.min(Math.max(start, c.timestamp[1] ?? nextStart ?? durationSec), durationSec);
-    segments.push({ start: round(start), end: round(end), text });
+    for (const text of c.text.trim().split(/\s+/).filter(Boolean)) {
+      if (inTag) {
+        if (text.includes(inTag)) inTag = undefined;
+        continue;
+      }
+      const open = /^[[(]/.exec(text)?.[0];
+      if (open) {
+        const close = open === '[' ? ']' : ')';
+        if (!text.includes(close)) inTag = close;
+        continue;
+      }
+      const prev = words.at(-1);
+      const start = Math.max(clamp(c.timestamp[0] ?? prev?.end ?? 0), prev?.start ?? 0);
+      const end = Math.max(start, clamp(c.timestamp[1] ?? chunks[i + 1]?.timestamp[0] ?? durationSec));
+      words.push({ start: round(start), end: round(end), text });
+    }
   });
-  return { ...(language && { language }), segments };
+
+  const segments: Segment[] = [];
+  const current: Word[] = [];
+  const flush = (n = current.length) => {
+    const taken = current.splice(0, n);
+    if (!taken.length) return;
+    segments.push({
+      start: (taken[0] as Word).start,
+      end: (taken.at(-1) as Word).end,
+      text: taken.map((w) => w.text).join(' '),
+      words: taken,
+    });
+  };
+  for (const w of words) {
+    const last = current.at(-1);
+    if (last && w.start - last.end >= SEGMENT.pauseSec) flush();
+    const first = current[0];
+    if (first && w.end - first.start > SEGMENT.maxSec) {
+      const comma = current.findLastIndex((x) => clauseEnd.test(x.text));
+      flush(comma >= 0 ? comma + 1 : current.length);
+    }
+    current.push(w);
+    if (sentenceEnd.test(w.text)) flush();
+  }
+  flush();
+  return { ...lang, segments };
 }
 
 /**
