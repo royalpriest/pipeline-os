@@ -14,7 +14,7 @@ export function sleep(endpoint?: Endpoint): void {
       await wait(Math.min(tick, ms - (Date.now() - start)), app.signal);
     }
     app.progress(100);
-    for (const c of chunks) app.emit(c);
+    for (const c of chunks) await app.emit(c);
     app.end();
   });
 }
