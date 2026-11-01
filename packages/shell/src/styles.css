@@ -320,3 +320,114 @@ code {
 .file a {
   color: var(--accent);
 }
+
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.lineage h3 button.link {
+  font-size: 12px;
+  margin-left: 6px;
+}
+
+.vault button.link.node {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.vault button.link.node:hover {
+  color: var(--accent);
+}
+
+.family-tree {
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.tree-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.tree-head h2 {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.tree-head button {
+  margin-left: auto;
+}
+
+.tree-scroll {
+  overflow: auto;
+  max-height: 60vh;
+}
+
+.tree-canvas {
+  position: relative;
+}
+
+.tree-canvas svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.tree-canvas path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.tree-canvas path.skip {
+  stroke-dasharray: 5 4;
+}
+
+.tree-canvas path.near {
+  stroke: var(--accent);
+}
+
+.tree-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--bg);
+}
+
+.tree-node.focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.tree-label {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-preview,
+.tree-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
