@@ -7,9 +7,9 @@ import {
 } from '@huggingface/transformers';
 import type { AsrOutput } from './segments.ts';
 
-export const MODEL = 'onnx-community/whisper-base.en';
+export const MODEL = 'onnx-community/whisper-base.en_timestamped';
 /** Must match the revision pinned in pipe.json (scripts/pin-assets.ts). */
-export const REVISION = '51eefc0af78b103839eda9e7e4f4186acc6517fe';
+export const REVISION = 'fa239a41836c3305f6beec180e5940f3823ff5b8';
 export const ORT_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
 export const CHUNK_SEC = 30;
 export const STRIDE_SEC = 5;
@@ -118,7 +118,7 @@ export async function transcribe(
   return (await asr(audio, {
     chunk_length_s: CHUNK_SEC,
     stride_length_s: STRIDE_SEC,
-    return_timestamps: true,
+    return_timestamps: 'word',
     streamer,
   })) as AsrOutput;
 }

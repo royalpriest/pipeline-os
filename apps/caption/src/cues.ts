@@ -1,16 +1,19 @@
 /**
  * Turns transcript segments into on-screen captions for one clip.
  *
- * Whisper gives timings per segment (roughly a sentence), not per word, so
- * word times are estimated: each segment's duration is shared among its
- * words in proportion to their length (longer words take longer to say).
- * Words are then grouped a few at a time into cues, Shorts style.
+ * Word times come from the transcript when it has them (transcribe 1.1+
+ * records each word's time). For older transcripts with segment times only,
+ * they are estimated: each segment's duration is shared among its words in
+ * proportion to their length (longer words take longer to say). Words are
+ * then grouped a few at a time into cues, Shorts style.
  */
 
 export interface Segment {
   start: number;
   end: number;
   text: string;
+  /** Per-word times in source seconds, when the transcript has them. */
+  words?: { start: number; end: number; text: string }[];
 }
 
 export interface Word {
@@ -26,29 +29,33 @@ export interface Cue {
   end: number;
 }
 
-/** Words with estimated times, for the part of the transcript inside [clipStart, clipEnd] (source seconds). */
+/** Words with their times, for the part of the transcript inside [clipStart, clipEnd] (source seconds). */
 export function wordsForClip(segments: Segment[], clipStart: number, clipEnd: number): Word[] {
   const out: Word[] = [];
   for (const seg of segments) {
     if (seg.end <= clipStart || seg.start >= clipEnd) continue;
-    const tokens = seg.text.trim().split(/\s+/).filter(Boolean);
-    if (!tokens.length) continue;
-    const weights = tokens.map((t) => t.length + 1);
-    const total = weights.reduce((a, b) => a + b, 0);
-    const span = Math.max(0, seg.end - seg.start);
-    let at = seg.start;
-    tokens.forEach((text, i) => {
-      const dur = (span * (weights[i] as number)) / total;
-      const start = at;
-      const end = at + dur;
-      at = end;
+    for (const { text, start, end } of seg.words?.length ? seg.words : estimate(seg)) {
       // Keep words whose middle falls inside the clip, so a word cut in half at the edge isn't shown.
       const mid = (start + end) / 2;
-      if (mid < clipStart || mid >= clipEnd) return;
+      if (mid < clipStart || mid >= clipEnd) continue;
       out.push({ text, start: round(Math.max(0, start - clipStart)), end: round(Math.min(clipEnd, end) - clipStart) });
-    });
+    }
   }
   return out.sort((a, b) => a.start - b.start);
+}
+
+/** Share a segment's time among its words by length (source seconds). */
+function estimate(seg: Segment): Word[] {
+  const tokens = seg.text.trim().split(/\s+/).filter(Boolean);
+  const weights = tokens.map((t) => t.length + 1);
+  const total = weights.reduce((a, b) => a + b, 0);
+  const span = Math.max(0, seg.end - seg.start);
+  let at = seg.start;
+  return tokens.map((text, i) => {
+    const start = at;
+    at += (span * (weights[i] as number)) / total;
+    return { text, start, end: at };
+  });
 }
 
 /**
