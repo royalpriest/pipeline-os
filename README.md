@@ -26,7 +26,7 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
-You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5`. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
+You can add your own text and video files to the vault from the panel on the right. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5 | cut-shorts`. The clips play in the result and can be downloaded. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and Whisper base.en weights for that device (about 107 MB for the CPU, 236 MB for WebGPU), checks them and caches them; later runs start straight away.
 
 `node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
 
@@ -47,6 +47,7 @@ apps/
   sleep/     Text → Text after --ms (for ps and kill)
   transcribe/ Video → Transcript: mp4box + WebCodecs for audio, Whisper (transformers.js) for text
   highlights/ Transcript → Highlight[]: the best moments for short clips
+  cut-shorts/ Highlight[] → Clip[]: trims, reframes and re-encodes each highlight from the source video
 ```
 
 ## How a run works
@@ -71,6 +72,12 @@ apps/
 | pace | 0.05 | About 2.5–3.5 words per second |
 
 It is a first version, tuned on synthetic transcripts; expect to adjust the weights against real videos.
+
+## Cut shorts
+
+`cut-shorts --aspect 9:16 --fit cover --pad 0.3` reads the source video (the nearest Video in the highlights' lineage, which its manifest is allowed to read), then trims each highlight (plus `--pad` seconds either side), reframes it and re-encodes it with WebCodecs, via [Mediabunny](https://mediabunny.dev). `cover` crops the centre to fill the frame; `contain` keeps the whole picture with bars. Output is the platform size (1080×1920 for 9:16) or the source's own pixels if smaller; it never upscales. The video is read from its Blob with random access, so long recordings don't sit in memory.
+
+Codecs: H.264 video, and AAC audio where the browser can encode it (Chrome on macOS and Windows), otherwise Opus. Linux Chromium has no AAC encoder; check that your upload target accepts Opus in MP4.
 
 ## Assets
 
@@ -113,6 +120,7 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 ## Known limits
 
 - No backpressure between steps yet; a high-water mark is needed for video.
+- cut-shorts reframes with a fixed centre crop; it doesn't follow faces or action yet.
 - transcribe reads MP4/MOV with AAC, Opus, MP3 or FLAC audio. Most recorders write the MP4 index at the end of the file, so the whole video is held in memory while its audio is extracted; very long streams need the app to read the vault Blob with random access instead (a kernel change).
 - transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
 - Pipelines are linear: one source, one input per step.

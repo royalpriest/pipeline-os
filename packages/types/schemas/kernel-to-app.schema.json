@@ -106,6 +106,53 @@
         "name"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "item"
+        },
+        "itemType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "data": {},
+            "createdAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        },
+        "blob": {
+          "description": "Blob (structured clone, not JSON)"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "itemType"
+      ],
+      "additionalProperties": false
     }
   ]
 }

@@ -60,7 +60,7 @@ export function App() {
     }
     refreshVault();
     const video = [...(files ?? [])].find(isVideo);
-    if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5`);
+    if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5 | cut-shorts`);
   }
 
   return (
@@ -126,6 +126,8 @@ function RunView({ run }: { run: Run }) {
             <TranscriptView item={run.result} />
           ) : run.result.type === 'Highlight[]' ? (
             <HighlightsView item={run.result} />
+          ) : run.result.type === 'Clip[]' ? (
+            <ClipsView item={run.result} />
           ) : (
             <div className="result" data-testid="result">
               <span className="type">{run.result.type}</span> {preview(run.result, 400)}
@@ -189,9 +191,66 @@ function HighlightsView({ item }: { item: VaultItem }) {
   );
 }
 
-/** The result's family tree, oldest ancestor first. */
+interface ClipData {
+  start: number;
+  end: number;
+  aspect: string;
+  title?: string;
+  mime?: string;
+  blobRef?: string;
+}
+
+/** Clips play straight from the vault's blob storage. */
+function ClipsView({ item }: { item: VaultItem }) {
+  const clips = (item.data ?? []) as ClipData[];
+  const [urls, setUrls] = useState<(string | undefined)[]>([]);
+  useEffect(() => {
+    let live = true;
+    const made: string[] = [];
+    void Promise.all(
+      clips.map((c) =>
+        c.blobRef
+          ? vault.blobs.read(c.blobRef).then((b) => {
+              const url = URL.createObjectURL(b);
+              made.push(url);
+              return url;
+            })
+          : undefined,
+      ),
+    ).then((u) => live && setUrls(u));
+    return () => {
+      live = false;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [item.id]); // clips belong to the item, so its id is the dependency
+  return (
+    <div className="result clips" data-testid="result">
+      <span className="type">Clip[]</span> {clips.length} clips
+      <ol>
+        {clips.map((c, i) => (
+          <li key={i}>
+            {urls[i] ? <video src={urls[i]} controls preload="metadata" data-testid="clip" /> : <div className="clip-placeholder" />}
+            <div>
+              <time>
+                {clock(c.start)}–{clock(c.end)}
+              </time>{' '}
+              {c.title}
+            </div>
+            {urls[i] && (
+              <a href={urls[i]} download={`clip-${i + 1}.mp4`}>
+                download
+              </a>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** The result's family tree, oldest first (an item can have several parents, e.g. clips: highlights + video). */
 function LineageView({ lineage }: { lineage: Lineage }) {
-  const chain = [...lineage.ancestors].reverse().concat(lineage.item);
+  const chain = [...lineage.ancestors, lineage.item].sort((a, b) => a.createdAt - b.createdAt);
   return (
     <div className="lineage" data-testid="lineage">
       <h3>Lineage</h3>
@@ -301,6 +360,7 @@ function clock(sec: number): string {
 
 function preview(item: VaultItem, max: number): string {
   if (item.blobRef) return `[${item.type.toLowerCase()} in blob storage]`;
+  if (item.type === 'Clip[]') return `${((item.data ?? []) as ClipData[]).length} clips`;
   if (item.type === 'Highlight[]') {
     const list = (item.data ?? []) as HighlightData[];
     return list.map((h) => `${clock(h.start)} ${h.title ?? ''}`).join(' · ').slice(0, max);
