@@ -105,4 +105,16 @@ export const catalogue: readonly TypeDef[] = [
     ),
     combine: 'single',
   },
+  {
+    name: 'File',
+    version: 1,
+    description:
+      'A file for the user to take away (e.g. a ZIP of finished clips). Apps send and receive it as `blob`; the vault stores it as `blobRef`.',
+    storage: 'json',
+    value: object(
+      { name: string({ minLength: 1 }), mime: string(), size: number({ min: 0, integer: true }), blob: blob(), blobRef: string() },
+      { optional: ['blob', 'blobRef'] },
+    ),
+    combine: 'single',
+  },
 ];

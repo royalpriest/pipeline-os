@@ -62,6 +62,7 @@ TypeScript (strict), Vite, React (shells only), Dexie (IndexedDB), OPFS for larg
   /highlights    # Phase 1: Transcript → Highlight[] (text heuristics, no model)
   /cut-shorts    # Phase 1: Highlight[] → Clip[] (reads the source Video; WebCodecs via Mediabunny)
   /caption       # Phase 1: Clip[] → Clip[] with burnt-in captions (reads the Transcript)
+  /export        # Phase 1: Clip[] → File (a ZIP of MP4s, .srt files and clips.csv)
 ```
 
 ## Key formats
@@ -139,7 +140,7 @@ Files inside JSON items: apps send and receive them as `blob` fields (Blobs); th
 
 ### Tasks
 - [x] Set up the pnpm monorepo, TypeScript strict, Vitest and ESLint
-- [x] `types`: JSON schemas + TS types for the manifest, pipeline and protocol messages; start the catalogue with `Text`, `Number`, `Video`, `Transcript`, `Highlight`, `Clip`
+- [x] `types`: JSON schemas + TS types for the manifest, pipeline and protocol messages; start the catalogue with `Text`, `Number`, `Video`, `Transcript`, `Highlight`, `Clip` (Phase 1 added `File`)
 - [x] `vault`: Dexie schema, put/get/list, OPFS blob storage, `lineage(id)` returning ancestors and descendants
 - [x] `kernel/registry`: load manifests and validate type compatibility across a pipeline
 - [x] `kernel/runtime`: run a pipeline step by step, streaming chunks, storing each output in the vault with `parents` + `producedBy`
@@ -177,7 +178,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] `caption`: Clip[] → Clip[] with burnt-in Shorts-style captions (`--words`, `--position`, `--case`); current word highlighted; word times estimated from Whisper segments
 - [ ] Word-level timestamps from Whisper (`return_timestamps: 'word'`) so caption timing is exact rather than estimated
 - [ ] Bundle a caption font as an asset so clips look the same on every OS (system font stack today)
-- [ ] `export`
+- [x] `export`: Clip[] → File, one ZIP (stored, in-house writer) with the clips named after their titles, an .srt per clip and clips.csv; the shell offers it as a download
 - [ ] Family-tree view
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.

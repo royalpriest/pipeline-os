@@ -49,6 +49,7 @@ apps/
   highlights/ Transcript → Highlight[]: the best moments for short clips
   cut-shorts/ Highlight[] → Clip[]: trims, reframes and re-encodes each highlight from the source video
   caption/    Clip[] → Clip[]: burns the spoken words into each clip
+  export/     Clip[] → File: one ZIP with the clips, an .srt for each and clips.csv
 ```
 
 ## How a run works
@@ -83,6 +84,19 @@ Codecs: H.264 video, and AAC audio where the browser can encode it (Chrome on ma
 ## Caption
 
 `caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. Whisper times segments, not words, so word times are estimated by sharing each segment's time among its words by length; word-level timestamps would make this exact.
+
+## Export
+
+`export --name shorts --srt` packs the clips into `shorts.zip`, which the shell offers as a download:
+
+```
+shorts/01-and-so-my-fellow-americans.mp4
+shorts/01-and-so-my-fellow-americans.srt   captions as a separate file, for platforms that take one
+shorts/02-….mp4 / .srt
+shorts/clips.csv                           file, title, source video, from, to, seconds, aspect
+```
+
+Clips are numbered best first and named after their titles. The SRT lines come from the transcript (the nearest one in the clips' lineage) in clip time; sentences that only touch a clip's padding are left out. The ZIP stores files without compressing them (MP4s are already compressed) and is written in-house: no dependency.
 
 ## Assets
 

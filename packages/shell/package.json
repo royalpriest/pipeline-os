@@ -12,6 +12,7 @@
   "dependencies": {
     "@pipeline-os/app-caption": "workspace:*",
     "@pipeline-os/app-cut-shorts": "workspace:*",
+    "@pipeline-os/app-export": "workspace:*",
     "@pipeline-os/app-highlights": "workspace:*",
     "@pipeline-os/app-sleep": "workspace:*",
     "@pipeline-os/app-transcribe": "workspace:*",
