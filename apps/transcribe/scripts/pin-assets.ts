@@ -7,8 +7,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
-export const MODEL = 'onnx-community/whisper-base.en';
-export const REVISION = '51eefc0af78b103839eda9e7e4f4186acc6517fe';
+export const MODEL = 'onnx-community/whisper-base.en_timestamped';
+export const REVISION = 'fa239a41836c3305f6beec180e5940f3823ff5b8';
 // Small files every run needs arrive with `init`. Weights are `request`:
 // the app asks for the set that fits the device, so a laptop with a GPU
 // never downloads the CPU weights, and the other way round.

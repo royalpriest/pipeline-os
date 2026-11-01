@@ -63,6 +63,10 @@ apps/
 
 A slow step pauses the steps before it instead of letting their output pile up. Each app that opts in (the SDK does) has at most 8 input chunks in flight, acknowledging each once handled, and at most 16 of its output chunks wait for the next step; when the queue is full it runs out of credit and `await app.emit(...)` waits. Because an app's input handler is waiting, it stops acknowledging its own input, so the pause travels back to the source, which is read only as fast as the first app takes it. Files travel as Blobs, so a queue of 16 is a queue of handles, not of video bytes. Apps that don't opt in still work, without limits.
 
+## Transcribe
+
+`transcribe` runs Whisper base.en and records a start and end time for every word, not only for each sentence. The times come from Whisper's own alignment: transformers.js reads which audio frames the decoder attends to as it writes each word (`return_timestamps: 'word'`), which needs a model export that outputs those cross-attentions (`onnx-community/whisper-base.en_timestamped`). Words are grouped into segments of about a sentence: a segment ends after a full stop, question or exclamation mark, at a pause of 1 s or more, or at the last comma before 12 s. Non-speech tags such as `[BLANK_AUDIO]` and `(music)` are dropped. On the 88 s test clip, word times made transcription about 6 % slower and used no extra memory.
+
 ## Highlights
 
 `highlights --top 5 --min 15 --max 60` scores every run of consecutive transcript segments between `--min` and `--max` seconds and returns the best `--top` that don't overlap, best first, each with a 0–1 score and a title taken from its opening sentence. It works from the text alone, so it's instant and needs no download. The score combines:
@@ -87,7 +91,7 @@ Codecs: H.264 video, and AAC audio where the browser can encode it (Chrome on ma
 
 ## Caption
 
-`caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. Whisper times segments, not words, so word times are estimated by sharing each segment's time among its words by length; word-level timestamps would make this exact.
+`caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. Word times come from the transcript: transcribe records when each word is said (see below). For transcripts made before transcribe 1.1, which only have segment times, they are estimated by sharing each segment's time among its words by length.
 
 ## Export
 
