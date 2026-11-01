@@ -189,6 +189,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 
 ## Working conventions
 - Small, reviewable commits; one task per branch/PR
+- Claude's workflow: push each finished task to its own branch and open the PR straight away (no need to ask), watch it, and once it's merged pull `main` and start the next unchecked task in the current phase
 - Tests alongside code (`*.test.ts`)
 - No new dependencies without a one-line reason in the PR
 - Keep the kernel framework-free; React stays in `/shell`
