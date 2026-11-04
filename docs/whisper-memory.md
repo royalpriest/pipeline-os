@@ -33,3 +33,14 @@ What this shows:
 3. **Offer `--model tiny`** (on-request assets, so its 41 MB only downloads if chosen): about 30 % less memory and twice as fast, but noticeably less accurate than base.en. That matters, because highlights and captions are only as good as the transcript.
 4. **Pick tiny automatically on low-memory devices**, using `navigator.deviceMemory` (≤ 4 GB). Same trade-off, applied only where memory is tight.
 5. **WebGPU** keeps the weights in GPU memory rather than the WASM heap, so this mostly affects the CPU fallback. Measuring it needs a real GPU (an open Phase 1 task).
+
+## Decision
+
+Options 3 and 4 are in (transcribe 1.2.0): `--model base|tiny|auto`, default `base`. `auto` picks tiny when `navigator.deviceMemory` is 4 GB or less. Both sizes use the `_timestamped` exports, so word times work with either. Measured on the 88 s clip, CPU, whole browser, download included, two runs each:
+
+| Model | Time | Peak growth |
+|---|---|---|
+| base.en | 48–52 s | 1.09–1.11 GB |
+| tiny.en | 29 s | 0.79–0.80 GB |
+
+tiny's word times also came out about 0.25 s later than base's on the same audio, so its caption highlighting is a little less precise.
