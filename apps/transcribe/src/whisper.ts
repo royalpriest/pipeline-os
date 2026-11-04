@@ -5,11 +5,10 @@ import {
   type AutomaticSpeechRecognitionPipeline,
   type WhisperTokenizer,
 } from '@huggingface/transformers';
+import { MODELS, type ModelSize } from './models.ts';
 import type { AsrOutput } from './segments.ts';
 
-export const MODEL = 'onnx-community/whisper-base.en_timestamped';
-/** Must match the revision pinned in pipe.json (scripts/pin-assets.ts). */
-export const REVISION = 'fa239a41836c3305f6beec180e5940f3823ff5b8';
+export { MODELS, type ModelSize } from './models.ts';
 export const ORT_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
 export const CHUNK_SEC = 30;
 export const STRIDE_SEC = 5;
@@ -27,30 +26,43 @@ export const VARIANTS = {
   cpu: { device: 'wasm', dtype: 'q8' },
 } as const;
 
-/** Fetches an asset by its path in the model repo; undefined if the manifest doesn't list it. */
+/** Fetches an asset by name (`<size>/<path in the model repo>`); undefined if the manifest doesn't list it. */
 export type AssetLookup = (path: string) => Promise<Blob | undefined>;
 
 /**
- * Serves model files to transformers.js from kernel-provided assets, keyed
- * by their path in the model repo (`onnx/encoder_model.onnx`). transformers.js
- * checks its cache before it would ever fetch, so with every file it needs
- * listed it never touches the network (which the sandbox blocks anyway).
- * Weights are `request` assets, so asking for one here is what downloads it.
+ * Serves model files to transformers.js from kernel-provided assets, named
+ * by model size and path in the model repo (`base/onnx/encoder_model.onnx`).
+ * transformers.js checks its cache before it would ever fetch, so with every
+ * file it needs listed it never touches the network (which the sandbox
+ * blocks anyway). Model files are `request` assets, so asking for one here
+ * is what downloads it: a run fetches only its own model and device.
  */
 export function assetCache(lookup: AssetLookup) {
-  const path = (request: RequestInfo | URL): string => {
+  const name = (request: RequestInfo | URL): string => {
     const url = typeof request === 'string' ? request : request instanceof URL ? request.href : request.url;
-    return url.match(/\/resolve\/[^/]+\/(.+)$/)?.[1] ?? url.replace(/^.*?\/whisper[^/]*\//, '');
+    const m = /^https:\/\/huggingface\.co\/(.+?)\/resolve\/[^/]+\/(.+)$/.exec(url);
+    const size = m && (Object.keys(MODELS) as ModelSize[]).find((k) => MODELS[k].id === m[1]);
+    return size && m ? `${size}/${m[2]}` : url;
   };
   return {
     async match(request: RequestInfo | URL): Promise<Response | undefined> {
-      const blob = await lookup(path(request));
+      const blob = await lookup(name(request));
       return blob && new Response(blob, { headers: { 'content-length': String(blob.size) } });
     },
     async put(): Promise<void> {
       // Nothing to do: the kernel owns caching.
     },
   };
+}
+
+/**
+ * `--model auto`: tiny on devices that report 4 GB of memory or less
+ * (Chromium's navigator.deviceMemory, rounded and capped at 8), base
+ * otherwise, and base when the browser doesn't say.
+ */
+export function pickModel(want: string, deviceMemoryGB: number | undefined): ModelSize {
+  if (want === 'base' || want === 'tiny') return want;
+  return deviceMemoryGB !== undefined && deviceMemoryGB <= 4 ? 'tiny' : 'base';
 }
 
 /** WebGPU is usable if the browser hands out an adapter (it may expose navigator.gpu and still have none). */
@@ -90,11 +102,11 @@ async function configure(lookup: AssetLookup): Promise<void> {
   configured = true;
 }
 
-export async function loadTranscriber(lookup: AssetLookup, device: Device): Promise<AutomaticSpeechRecognitionPipeline> {
+export async function loadTranscriber(lookup: AssetLookup, size: ModelSize, device: Device): Promise<AutomaticSpeechRecognitionPipeline> {
   await configure(lookup);
   const variant = VARIANTS[device];
-  return (await pipeline('automatic-speech-recognition', MODEL, {
-    revision: REVISION,
+  return (await pipeline('automatic-speech-recognition', MODELS[size].id, {
+    revision: MODELS[size].revision,
     device: variant.device,
     dtype: variant.dtype,
   })) as AutomaticSpeechRecognitionPipeline;

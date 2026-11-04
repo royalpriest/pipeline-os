@@ -6,7 +6,7 @@ import { ManifestSchema, defaultCatalogue, validate } from '@pipeline-os/types';
 import manifest from '../pipe.json' with { type: 'json' };
 import { downmix, Resampler } from './resample.ts';
 import { countWindows, toTranscript } from './segments.ts';
-import { assetCache, CHUNK_SEC, MODEL, ORT_WASM, REVISION, STRIDE_SEC, VARIANTS } from './whisper.ts';
+import { assetCache, CHUNK_SEC, MODELS, ORT_WASM, pickModel, STRIDE_SEC, VARIANTS } from './whisper.ts';
 
 describe('resampling', () => {
   it('downmixes channels by averaging', () => {
@@ -149,59 +149,86 @@ describe('transcript assembly', () => {
 });
 
 describe('asset cache', () => {
-  const assets = { 'config.json': new Blob(['{"a":1}']), 'onnx/encoder_model_quantized.onnx': new Blob([new Uint8Array(3)]) };
+  const assets = {
+    'base/config.json': new Blob(['{"a":1}']),
+    'tiny/config.json': new Blob(['{"a":2}']),
+    'base/onnx/encoder_model_quantized.onnx': new Blob([new Uint8Array(3)]),
+  };
   const asked: string[] = [];
-  const cache = assetCache(async (path) => {
-    asked.push(path);
-    return assets[path as keyof typeof assets];
+  const cache = assetCache(async (name) => {
+    asked.push(name);
+    return assets[name as keyof typeof assets];
   });
+  const url = (size: keyof typeof MODELS, file: string, rev: string = MODELS[size].revision) =>
+    `https://huggingface.co/${MODELS[size].id}/resolve/${rev}/${file}`;
 
-  it('serves files by their path in the model repo', async () => {
-    const res = await cache.match(`https://huggingface.co/${MODEL}/resolve/${REVISION}/config.json`);
-    expect(await res?.json()).toEqual({ a: 1 });
-    const onnx = await cache.match(new Request(`https://huggingface.co/${MODEL}/resolve/main/onnx/encoder_model_quantized.onnx`));
+  it("serves each model's files under its size, by path in the model repo", async () => {
+    expect(await (await cache.match(url('base', 'config.json')))?.json()).toEqual({ a: 1 });
+    expect(await (await cache.match(url('tiny', 'config.json')))?.json()).toEqual({ a: 2 });
+    const onnx = await cache.match(new Request(url('base', 'onnx/encoder_model_quantized.onnx', 'main')));
     expect(onnx?.headers.get('content-length')).toBe('3');
   });
 
-  it('misses (rather than inventing) files it does not have', async () => {
-    expect(await cache.match(`https://huggingface.co/${MODEL}/resolve/main/tokenizer.json`)).toBeUndefined();
+  it('misses (rather than inventing) files it does not have, and models it does not know', async () => {
+    expect(await cache.match(url('base', 'tokenizer.json'))).toBeUndefined();
+    expect(await cache.match('https://huggingface.co/onnx-community/whisper-small.en/resolve/main/config.json')).toBeUndefined();
   });
 
-  it('asks the lookup for the path inside the model repo', () => {
-    expect(asked).toContain('onnx/encoder_model_quantized.onnx');
-    expect(asked).toContain('tokenizer.json');
+  it('asks the lookup for <size>/<path>', () => {
+    expect(asked).toContain('base/onnx/encoder_model_quantized.onnx');
+    expect(asked).toContain('tiny/config.json');
+    expect(asked).toContain('base/tokenizer.json');
+  });
+});
+
+describe('--model', () => {
+  it('uses the size asked for', () => {
+    expect(pickModel('base', 2)).toBe('base');
+    expect(pickModel('tiny', 16)).toBe('tiny');
+  });
+
+  it('auto: tiny at 4 GB or less, base above that or when the browser does not say', () => {
+    expect(pickModel('auto', 2)).toBe('tiny');
+    expect(pickModel('auto', 4)).toBe('tiny');
+    expect(pickModel('auto', 8)).toBe('base');
+    expect(pickModel('auto', undefined)).toBe('base');
   });
 });
 
 describe('pipe.json', () => {
-  it('is a valid manifest: Video → Transcript, no network, --device auto|webgpu|cpu', () => {
+  it('is a valid manifest: Video → Transcript, no network, --model base|tiny|auto, --device auto|webgpu|cpu', () => {
     const r = validate(ManifestSchema, manifest);
     expect(r.ok).toBe(true);
+    expect(manifest.options.model).toMatchObject({ values: ['base', 'tiny', 'auto'], default: 'base' });
     expect(manifest.options.device).toMatchObject({ values: ['auto', 'webgpu', 'cpu'], default: 'auto' });
     expect(manifest).toMatchObject({ input: 'Video', output: 'Transcript', permissions: { network: false } });
   });
 
-  it('sends only small files with init; weights for each device are on request', () => {
-    const load = (n: string) => (manifest.assets as Record<string, { load?: string; bytes: number }>)[n]?.load ?? 'init';
-    const initBytes = Object.entries(manifest.assets)
-      .filter(([n]) => load(n) === 'init')
-      .reduce((sum, [, a]) => sum + a.bytes, 0);
-    expect(initBytes).toBeLessThan(35e6);
-    // Every weight file a variant loads is pinned, and on request.
-    const files = {
-      cpu: ['onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'],
-      webgpu: ['onnx/encoder_model.onnx', 'onnx/decoder_model_merged_q4.onnx'],
-    };
-    for (const list of Object.values(files)) for (const f of list) expect(load(f), f).toBe('request');
-    // ...and they match the dtypes whisper.ts asks for (fp32 → no suffix, q8 → _quantized).
+  it('sends only the ONNX Runtime with init; every model file is on request, for both sizes and devices', () => {
+    const assets = manifest.assets as Record<string, { load?: string; url: string; bytes: number }>;
+    expect(Object.keys(assets).filter((n) => assets[n]?.load !== 'request')).toEqual([ORT_WASM]);
+    const files = [
+      // CPU: 8-bit; WebGPU: fp32 encoder, 4-bit decoder (the dtypes whisper.ts asks for).
+      'onnx/encoder_model_quantized.onnx',
+      'onnx/decoder_model_merged_quantized.onnx',
+      'onnx/encoder_model.onnx',
+      'onnx/decoder_model_merged_q4.onnx',
+      'config.json',
+      'tokenizer.json',
+    ];
+    for (const size of Object.keys(MODELS)) for (const f of files) expect(assets[`${size}/${f}`], `${size}/${f}`).toBeDefined();
     expect(VARIANTS.cpu.dtype).toBe('q8');
     expect(VARIANTS.webgpu.dtype).toEqual({ encoder_model: 'fp32', decoder_model_merged: 'q4' });
   });
 
   it('pins every model file at the revision whisper.ts loads', () => {
     const remote = Object.entries(manifest.assets).filter(([name]) => name !== ORT_WASM);
-    expect(remote.length).toBeGreaterThan(0);
-    for (const [name, a] of remote) expect(a.url).toBe(`https://huggingface.co/${MODEL}/resolve/${REVISION}/${name}`);
+    expect(remote.length).toBe(18);
+    for (const [name, a] of remote) {
+      const [size, ...path] = name.split('/');
+      const model = MODELS[size as keyof typeof MODELS];
+      expect(a.url).toBe(`https://huggingface.co/${model.id}/resolve/${model.revision}/${path.join('/')}`);
+    }
   });
 
   it('pins the ONNX Runtime WASM that matches the installed onnxruntime-web (run `pnpm --filter @pipeline-os/app-transcribe assets` after upgrading)', () => {

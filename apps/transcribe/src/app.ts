@@ -3,11 +3,12 @@ import manifest from '../pipe.json' with { type: 'json' };
 import { extractAudio } from './audio.ts';
 import { WHISPER_RATE } from './resample.ts';
 import { countWindows, toTranscript, type Transcript } from './segments.ts';
-import { CHUNK_SEC, STRIDE_SEC, hasWebGpu, loadTranscriber, transcribe as run, type Device } from './whisper.ts';
+import { CHUNK_SEC, STRIDE_SEC, hasWebGpu, loadTranscriber, pickModel, transcribe as run, type Device, type ModelSize } from './whisper.ts';
 
-type Loaded = { asr: Awaited<ReturnType<typeof loadTranscriber>>; device: Device };
+type Loaded = { asr: Awaited<ReturnType<typeof loadTranscriber>>; size: ModelSize; device: Device };
 
 /**
+ * `--model` picks the Whisper size (see pickModel for auto).
  * `--device auto` (default): WebGPU when the browser hands out an adapter,
  * falling back to the CPU if the GPU path fails to load. `webgpu` and `cpu`
  * force one or the other (and fail rather than fall back).
@@ -17,20 +18,22 @@ async function loadModel(app: App<Blob | Uint8Array, Transcript>): Promise<Loade
   const known = new Set(Object.keys(manifest.assets));
   const lookup = (path: string) => (known.has(path) ? app.asset(path) : Promise.resolve(undefined));
   const want = String(app.options.device ?? 'auto');
+  const memory = (globalThis.navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const size = pickModel(String(app.options.model ?? 'base'), memory);
 
   if (want !== 'cpu') {
     const gpu = await hasWebGpu();
     if (!gpu && want === 'webgpu') throw new Error('--device webgpu: this browser has no WebGPU adapter');
     if (gpu) {
       try {
-        return { asr: await loadTranscriber(lookup, 'webgpu'), device: 'webgpu' };
+        return { asr: await loadTranscriber(lookup, size, 'webgpu'), size, device: 'webgpu' };
       } catch (err) {
         if (want === 'webgpu') throw err;
         app.progress(10, `WebGPU failed (${err instanceof Error ? err.message : String(err)}); using the CPU`);
       }
     }
   }
-  return { asr: await loadTranscriber(lookup, 'cpu'), device: 'cpu' };
+  return { asr: await loadTranscriber(lookup, size, 'cpu'), size, device: 'cpu' };
 }
 
 /**
@@ -67,8 +70,8 @@ export function transcribe(endpoint?: Endpoint): void {
     if (!samples.length) return app.end({ segments: [] });
 
     app.progress(10, 'loading Whisper');
-    const { asr, device } = await (model as Promise<Loaded>);
-    const on = device === 'webgpu' ? 'WebGPU' : 'CPU';
+    const { asr, size, device } = await (model as Promise<Loaded>);
+    const on = `${device === 'webgpu' ? 'WebGPU' : 'CPU'}, Whisper ${size}.en`;
 
     const windows = countWindows(samples.length, WHISPER_RATE, CHUNK_SEC, STRIDE_SEC);
     let done = 0;
