@@ -1,8 +1,9 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import captionManifest from '../../apps/caption/pipe.json' with { type: 'json' };
 import transcribeManifest from '../../apps/transcribe/pipe.json' with { type: 'json' };
 
 /**
@@ -30,17 +31,32 @@ function workerCsp(): Plugin {
 
 /**
  * Serves app assets that ship with the shell rather than coming from a
- * model hub: today the ONNX Runtime WASM binary transcribe pins, at
- * /vendor/onnxruntime-web@<version>/<file>. The kernel fetches it, checks
- * its hash and hands it to the app.
+ * model hub, at /vendor/<package>@<version>/<path>: the ONNX Runtime WASM
+ * binary transcribe pins and the caption font. The kernel fetches them,
+ * checks their hashes and hands them to the app. Each file comes from the
+ * package the app depends on, and the version in the URL must match it.
  */
 function vendorAssets(): Plugin {
-  const fromTranscribe = createRequire(createRequire(import.meta.url).resolve('../../apps/transcribe/package.json'));
-  const ortDist = dirname(createRequire(fromTranscribe.resolve('@huggingface/transformers')).resolve('onnxruntime-web'));
+  const from = (app: string) => createRequire(createRequire(import.meta.url).resolve(`../../apps/${app}/package.json`));
+  const fromTranscribe = from('transcribe');
+  const ortRequire = createRequire(fromTranscribe.resolve('@huggingface/transformers'));
+  // Where each vendored package's paths start (ONNX Runtime's URLs name files in its dist/).
+  const roots: Record<string, { dir: string; version: string }> = {
+    'onnxruntime-web': { dir: dirname(ortRequire.resolve('onnxruntime-web')), version: pkgVersion(ortRequire, 'onnxruntime-web') },
+    'inter-ui': { dir: dirname(from('caption').resolve('inter-ui/package.json')), version: pkgVersion(from('caption'), 'inter-ui') },
+  };
   const files = new Map<string, string>();
-  for (const asset of Object.values(transcribeManifest.assets)) {
-    const m = /^\/vendor\/onnxruntime-web@[^/]+\/([\w.-]+)$/.exec(asset.url);
-    if (m) files.set(asset.url, join(ortDist, m[1] as string));
+  for (const manifest of [transcribeManifest, captionManifest]) {
+    for (const asset of Object.values(manifest.assets)) {
+      const m = /^\/vendor\/(@?[^@/]+(?:\/[^@/]+)?)@([^/]+)\/([\w./-]+)$/.exec(asset.url);
+      if (!m) continue;
+      const [, pkg = '', version, path = ''] = m;
+      const root = roots[pkg];
+      if (!root) throw new Error(`${asset.url}: no vendored package ${pkg}`);
+      if (root.version !== version) throw new Error(`${asset.url}: installed ${pkg} is ${root.version}`);
+      if (path.split('/').includes('..')) throw new Error(`${asset.url}: bad path`);
+      files.set(asset.url, join(root.dir, path));
+    }
   }
   return {
     name: 'pipeline-os:vendor-assets',
@@ -48,7 +64,7 @@ function vendorAssets(): Plugin {
       server.middlewares.use((req, res, next) => {
         const file = files.get(req.url?.split('?')[0] ?? '');
         if (!file) return next();
-        res.setHeader('Content-Type', 'application/wasm');
+        res.setHeader('Content-Type', CONTENT_TYPES[extname(file)] ?? 'application/octet-stream');
         createReadStream(file).pipe(res);
       });
     },
@@ -63,6 +79,24 @@ function vendorAssets(): Plugin {
       }
     },
   };
+}
+
+const CONTENT_TYPES: Record<string, string> = { '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
+
+function pkgVersion(require: NodeJS.Require, pkg: string): string {
+  // onnxruntime-web doesn't export its package.json, so find it next to the entry point.
+  let dir = dirname(require.resolve(pkg));
+  for (;;) {
+    try {
+      const json = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string; version: string };
+      if (json.name === pkg) return json.version;
+    } catch {
+      // not here; keep going up
+    }
+    const up = dirname(dir);
+    if (up === dir) throw new Error(`can't find ${pkg}'s package.json`);
+    dir = up;
+  }
 }
 
 export default defineConfig({
