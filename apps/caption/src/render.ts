@@ -1,4 +1,5 @@
 import { cueAt, wrap, type Cue } from './cues.ts';
+import { FONT_STACK } from './font.ts';
 
 export type Position = 'top' | 'middle' | 'bottom';
 
@@ -7,8 +8,6 @@ export interface Style {
   upper: boolean;
 }
 
-/** System fonts with a heavy weight on every desktop OS; a bundled font can come later. */
-const FONT_STACK = '"Inter", "Helvetica Neue", Helvetica, Arial, "DejaVu Sans", sans-serif';
 const WHITE = '#ffffff';
 const ACTIVE = '#ffd60a';
 

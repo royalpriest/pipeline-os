@@ -183,7 +183,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
 - [x] `caption`: Clip[] → Clip[] with burnt-in Shorts-style captions (`--words`, `--position`, `--case`); current word highlighted; word times estimated from Whisper segments
 - [x] Word-level timestamps from Whisper (`return_timestamps: 'word'`, the `_timestamped` export with cross-attentions): Transcript segments carry optional `words`, and `caption` uses them (estimating only for older transcripts)
-- [ ] Bundle a caption font as an asset so clips look the same on every OS (system font stack today)
+- [x] Bundle a caption font as an asset so clips look the same on every OS: Inter Display Black (OFL, `inter-ui`), served by the shell under `/vendor/`, loaded in the worker with `FontFace`; system fonts only as a fallback
 - [x] `export`: Clip[] → File, one ZIP (stored, in-house writer) with the clips named after their titles, an .srt per clip and clips.csv; the shell offers it as a download
 - [x] Family-tree view: any item's ancestors and descendants as a top-down graph (generations as rows, fan-out sideways, dashed curves for extra reads such as clips → source video); click a node to centre on it
 
