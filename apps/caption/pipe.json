@@ -1,6 +1,6 @@
 {
   "id": "caption",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Caption",
   "description": "Burns the spoken words into each clip, a few at a time, with the current word highlighted.",
   "entry": "./src/index.ts",
@@ -13,5 +13,12 @@
     "case": { "type": "enum", "values": ["upper", "as-spoken"], "default": "upper", "description": "UPPERCASE (the usual Shorts look) or as transcribed" }
   },
   "permissions": { "read": ["Transcript"], "network": false, "maxMemoryMB": 1024 },
-  "runs": "local"
+  "runs": "local",
+  "assets": {
+    "InterDisplay-Black.woff2": {
+      "url": "/vendor/inter-ui@4.1.1/display/InterDisplay-Black.woff2",
+      "sha256": "05650cb83c70fda2a465eade0c0a1a6c25d37ec49df3cd74b7e564683f9729f1",
+      "bytes": 110308
+    }
+  }
 }
