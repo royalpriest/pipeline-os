@@ -174,7 +174,7 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [x] Random-access reads of vault Blobs for apps: stored files reach the next app as one Blob (a handle to OPFS), not streamed bytes; transcribe reads only the audio through Mediabunny, so a long recording no longer sits in memory (and WebM/MKV/MP3/WAV/OGG now work)
 - [x] Investigate Whisper's ~1 GB peak on the CPU path: no avoidable copies; it is ONNX Runtime's WASM heap (77 MB of weights → 282 MB heap → 406 MB while transcribing), freed when the step ends. Numbers and options in `docs/whisper-memory.md`
-- [ ] Decide (owner): keep base.en only, or add `--model tiny` (~30 % less memory, 2× faster, less accurate), optionally chosen automatically on low-memory devices
+- [x] `--model base|tiny|auto` (owner chose to add tiny): default base; auto picks tiny when `navigator.deviceMemory` ≤ 4 GB. Both are `_timestamped` exports; assets named `<size>/<path>`, all on request
 - [x] Backpressure between steps: credit-based flow control (`ready { flow }`, `ack`, `credit`); a slow step pauses the ones before it, back to the source; `ps` records each step's `queuePeak`
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
 - [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
