@@ -91,7 +91,7 @@ Codecs: H.264 video, and AAC audio where the browser can encode it (Chrome on ma
 
 ## Caption
 
-`caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. Word times come from the transcript: transcribe records when each word is said (see below). For transcripts made before transcribe 1.1, which only have segment times, they are estimated by sharing each segment's time among its words by length.
+`caption --words 3 --position bottom --case upper` reads the transcript (the nearest Transcript in the clips' lineage), works out which words fall in each clip, and redraws every frame with the current caption on top: bold white text with a black outline in Inter Display Black, the word being said in yellow, a few words at a time, never running across the end of a sentence or a pause. Audio is copied through. The font ships with the app as an asset (110 KB, SIL Open Font License, from the `inter-ui` package, served by the shell at `/vendor/inter-ui@4.1.1/`), so clips look the same whatever fonts the computer has installed; only characters it lacks, such as CJK or emoji, fall back to system fonts. Word times come from the transcript: transcribe records when each word is said (see below). For transcripts made before transcribe 1.1, which only have segment times, they are estimated by sharing each segment's time among its words by length.
 
 ## Export
 
@@ -116,7 +116,7 @@ Apps that need big files (model weights, a WASM runtime) list them in `pipe.json
 }
 ```
 
-The kernel downloads them, refuses anything whose size or SHA-256 doesn't match, caches them in OPFS by hash, and passes them to the app as Blobs. By default they arrive in `init` (`app.assets`); assets marked `"load": "request"` are downloaded only when the app calls `app.asset(name)`, so a machine with a GPU never downloads the CPU weights and vice versa. An app can only ask for names its manifest lists. Apps never get network access to fetch them themselves. Download progress shows in `ps`, and killing the step cancels the download. Files that ship with the shell use same-origin URLs: the ONNX Runtime WASM is served from `/vendor/onnxruntime-web@<version>/`.
+The kernel downloads them, refuses anything whose size or SHA-256 doesn't match, caches them in OPFS by hash, and passes them to the app as Blobs. By default they arrive in `init` (`app.assets`); assets marked `"load": "request"` are downloaded only when the app calls `app.asset(name)`, so a machine with a GPU never downloads the CPU weights and vice versa. An app can only ask for names its manifest lists. Apps never get network access to fetch them themselves. Download progress shows in `ps`, and killing the step cancels the download. Files that ship with the shell use same-origin URLs, `/vendor/<package>@<version>/<path>`, served from the installed package (the version must match): the ONNX Runtime WASM for transcribe and the caption font.
 
 For transcribe, `pnpm --filter @pipeline-os/app-transcribe assets` rewrites the pins. Run it after changing the model, its revision or the transformers.js version; a test fails if they drift.
 

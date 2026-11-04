@@ -1,6 +1,7 @@
 import { connect, type Endpoint } from '@pipeline-os/app-sdk';
 import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo } from 'mediabunny';
 import { groupCues, wordsForClip, type Segment } from './cues.ts';
+import { FONT_ASSET, loadCaptionFont } from './font.ts';
 import { drawCaption, type Position } from './render.ts';
 
 interface Clip {
@@ -31,6 +32,15 @@ export function caption(endpoint?: Endpoint): void {
     if (!clips.length) return app.end([]);
     const perCue = Number(app.options.words ?? 3);
     const style = { position: String(app.options.position ?? 'bottom') as Position, upper: app.options.case !== 'as-spoken' };
+
+    // The bundled font arrives with init. If this browser can't use it in a
+    // worker, captions still render, in the system's heavy sans-serif.
+    let fontNote = '';
+    try {
+      await loadCaptionFont(await app.asset(FONT_ASSET));
+    } catch (err) {
+      fontNote = ` — system font: ${err instanceof Error ? err.message : String(err)}`;
+    }
 
     app.progress(1, 'reading the transcript');
     const { item } = await app.readItem('Transcript');
@@ -73,7 +83,7 @@ export function caption(endpoint?: Endpoint): void {
         const why = conversion.discardedTracks.map((d) => `${d.track.type}: ${d.reason}`).join('; ');
         throw new Error(`can't caption clip ${i + 1} (${why || 'no usable tracks'})`);
       }
-      const note = `captioning clip ${i + 1} of ${clips.length} (${cues.length} captions)`;
+      const note = `captioning clip ${i + 1} of ${clips.length} (${cues.length} captions)${fontNote}`;
       conversion.onProgress = (p) => app.progress(2 + (98 * (i + p)) / clips.length, note);
       cancel = () => conversion.cancel();
       await conversion.execute();
