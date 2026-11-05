@@ -1,6 +1,6 @@
 {
   "id": "highlights",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Highlights",
   "description": "Finds the moments in a transcript most worth cutting into short clips: hooks, specific content, emphasis, whole sentences.",
   "entry": "./src/index.ts",
