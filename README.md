@@ -67,6 +67,8 @@ A slow step pauses the steps before it instead of letting their output pile up. 
 
 `transcribe` runs Whisper base.en (or tiny.en, below) and records a start and end time for every word, not only for each sentence. The times come from Whisper's own alignment: transformers.js reads which audio frames the decoder attends to as it writes each word (`return_timestamps: 'word'`), which needs a model export that outputs those cross-attentions (`onnx-community/whisper-base.en_timestamped`). Words are grouped into segments of about a sentence: a segment ends after a full stop, question or exclamation mark, at a pause of 1 s or more, or at the last comma before 12 s. Non-speech tags such as `[BLANK_AUDIO]` and `(music)` are dropped. On the 88 s test clip, word times made transcription about 6 % slower and used no extra memory.
 
+transcribe also drops Whisper's hallucinations: over silence, crosstalk or a window boundary Whisper sometimes writes text no one said ("Thanks for watching!", one line five times over, a sentence twice where two windows overlap). Its word times give it away, because the whole line is squeezed into almost no time, often exactly 0 s. Segments of two or more words faster than 15 words a second (people manage 2–5) are dropped. On the 22-minute test video that removed 27 of 478 segments: the loops, the duplicated lines and a "Thanks for watching guys!" in the middle of the video.
+
 `--model tiny` uses Whisper tiny.en instead: on the 88 s test clip (CPU) it took 29 s instead of about 50 s and used about 28 % less memory, but it makes more mistakes and its word times are a little less precise. `--model auto` picks tiny on devices that report 4 GB of memory or less, and base otherwise. The default is `base`. Each run downloads only the model and device it uses. Measurements are in [docs/whisper-memory.md](docs/whisper-memory.md).
 
 ## Highlights
@@ -75,15 +77,16 @@ A slow step pauses the steps before it instead of letting their output pile up. 
 
 | Signal | Weight | What it looks for |
 |---|---|---|
-| hook | 0.20 | Opens with a question, a "here's why"-style phrase or a number |
-| specific | 0.20 | Vocabulary that is rare in the rest of the video |
-| complete | 0.20 | Starts at a sentence start, ends at a sentence end |
-| emphasis | 0.15 | Exclamations and intensifiers ("massive", "never") |
-| length | 0.10 | 20–45 s (narrowed to your `--min`/`--max`): room for a setup and a payoff |
+| substance | 0.20 | Full sentences rather than banter: 12+ words a sentence scores 1, 4 or fewer scores 0 |
+| hook | 0.15 | Opens with a "here's why"/"if you"-style phrase (1), a real question of 6+ words (0.6) or a number (+0.3); a short question like "Did it work?" needs context (0.2) |
+| specific | 0.15 | Vocabulary that is rare in the rest of the video |
+| complete | 0.15 | Stands on its own: doesn't open mid-conversation ("And…", "Yeah.", "Oh my god.") or point at something unseen ("It…", "That…") |
+| emphasis | 0.10 | Exclamations and intensifiers ("massive", "never"), per second: about one every 10 s is the most that counts |
 | clean | 0.10 | Few fillers ("um", "you know"), no repetition loops |
-| pace | 0.05 | About 2.5–3.5 words per second |
+| length | 0.10 | 20–45 s (narrowed to your `--min`/`--max`): room for a setup and a payoff |
+| pace | 0.05 | About 2.2–4.5 words per second |
 
-It is a first version, tuned on synthetic transcripts; expect to adjust the weights against real videos.
+Version 1.1 was tuned on a real 22-minute interview vlog. Version 1.0, tuned on synthetic transcripts, scored almost every window near 1 on hook, emphasis and complete, so excited banter ("Did it do it? Oh my god.") outranked explanations. On that video the top 5 went from 3 good and 2 bad picks to 4 good, 1 neutral and none bad. It still misses moments that work on screen but read as short lines (a live camera demo); audio energy or a small local model could catch those later.
 
 ## Cut shorts
 

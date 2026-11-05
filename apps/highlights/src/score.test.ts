@@ -85,6 +85,31 @@ describe('pickHighlights', () => {
   });
 });
 
+// An interview vlog, shaped like the real one v1 failed on: an excited
+// reaction full of short lines and "crazy"s, then a founder explaining
+// something. v1 scored the reaction 0.99 and ranked it first.
+const vlog = transcript([
+  [4, 'Did it do it?'],
+  [3, 'Oh my god.'],
+  [4, 'That is so creepy!'],
+  [3, 'Yeah. Hold on.'],
+  [4, 'So what does it say?'],
+  [4, 'Dude. That is crazy!'],
+  [4, 'Crazy, crazy stuff. Insane.'],
+  [3, 'Okay. Wow.'],
+  [9, 'If you look at a traditional gaming PC, they are loud because the graphics cards pull hundreds of watts and need serious cooling.'],
+  [8, 'This chip is half the width of a normal card and built only for running models, so it sips power.'],
+  [8, 'That lets us design a quiet box that sits on a shelf instead of under a desk.'],
+  [4, 'Okay. Nice, man.'],
+]);
+
+describe('on a real-world shape: banter versus explanation', () => {
+  it('picks the explanation over the excited reaction', () => {
+    const [best] = pickHighlights(vlog, { top: 1, min: 15, max: 40 });
+    expect(best?.title).toMatch(/^If you look at a traditional gaming PC/);
+  });
+});
+
 describe('features', () => {
   const segs = transcript([
     [5, 'Bread is flour and water.'],
@@ -95,27 +120,49 @@ describe('features', () => {
   const maxIdf = Math.max(...idfs.values());
   const f = (text: string, secs = 10) => features(text, secs, idfs, maxIdf);
 
-  it('spots hooks: questions, hook phrases and numbers', () => {
+  it('spots hooks: hook phrases, real questions and numbers', () => {
     expect(f('Why does bread rise? Because of yeast.').hook).toBe(1);
     expect(f("Here's how to fix it.").hook).toBe(1);
-    expect(f('Bake at 250 degrees.').hook).toBe(0.5);
+    expect(f('If you bake at home, this matters.').hook).toBe(1);
+    expect(f('Can a home oven ever match a bakery? Almost.').hook).toBe(0.6);
+    // A short question needs what came before it.
+    expect(f('Did it work? Oh wow.').hook).toBe(0.2);
+    expect(f('Bake at 250 degrees.').hook).toBe(0.3);
     expect(f('The oven was warm.').hook).toBe(0);
+    // Everyday "you have to" is not a hook.
+    expect(f('You have to put it in the fridge.').hook).toBe(0);
+  });
+
+  it('tells substance from banter by sentence length', () => {
+    const banter = 'Dude. Oh my god. That is so bad. Yeah. I feel like. It is a good thing.';
+    const story = 'We delivered one to a guy who wanted to lose weight and he had a camera in the kitchen. Every time he ate, it sent him a notification asking him to log what he just ate.';
+    expect(f(banter).substance).toBe(0);
+    expect(f(story).substance).toBe(1);
   });
 
   it('rewards rarer vocabulary', () => {
     expect(f('Laminated croissant dough needs cold butter.').specific).toBeGreaterThan(f('Bread needs salt.').specific);
   });
 
-  it('measures completeness and emphasis', () => {
-    expect(f('This is a whole sentence.').complete).toBe(1);
+  it('measures whether a clip stands on its own', () => {
+    expect(f('Bakers use too much water.').complete).toBe(1);
+    expect(f("Here's why bread goes flat.").complete).toBe(1);
+    // Opens mid-conversation, or points at something the viewer hasn't seen.
+    expect(f('Yeah. Bakers use too much water.').complete).toBeCloseTo(0.3);
+    expect(f('This one is cold.').complete).toBeCloseTo(0.65);
     expect(f('and then the').complete).toBe(0);
-    expect(f('It was insane! Huge difference!').emphasis).toBe(1);
-    expect(f('One calm sentence. Then a big one!').emphasis).toBe(0.5);
+  });
+
+  it('measures emphasis per second, so a long stretch of banter does not max it out', () => {
+    expect(f('It was insane! Huge difference!', 10).emphasis).toBe(1);
+    expect(f('One calm sentence. Then a big one!', 30).emphasis).toBeCloseTo(1 / 3);
+    expect(f('That is crazy. A long calm explanation follows. Crazy.', 40).emphasis).toBe(0.5);
   });
 
   it('prefers a lively but followable pace', () => {
     const tenWords = 'one two three four five six seven eight nine ten';
     expect(f(tenWords, 3.5).pace).toBe(1); // ~2.9 words/s
+    expect(f(tenWords, 2.3).pace).toBe(1); // ~4.3 words/s: fast, as creators talk
     expect(f(tenWords, 20).pace).toBe(0); // 0.5 words/s
     expect(f(tenWords, 1.5).pace).toBe(0); // 6.7 words/s
   });
@@ -141,7 +188,7 @@ describe('features', () => {
 
   it('weights sum to 1, so scores stay in 0–1', () => {
     expect(Object.values(WEIGHTS).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
-    expect(scoreOf({ hook: 1, specific: 1, emphasis: 1, complete: 1, length: 1, pace: 1, clean: 1 })).toBeCloseTo(1);
+    expect(scoreOf({ substance: 1, hook: 1, specific: 1, emphasis: 1, complete: 1, length: 1, pace: 1, clean: 1 })).toBeCloseTo(1);
   });
 });
 
