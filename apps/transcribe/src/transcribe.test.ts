@@ -124,6 +124,32 @@ describe('transcript assembly', () => {
     ]);
   });
 
+  it("drops Whisper's hallucinations: text squeezed into no time at a window boundary or in silence", () => {
+    const loop = (text: string) => text.split(' ').map((t) => w(29.98, 29.98, ` ${t}`));
+    const t = toTranscript(
+      {
+        text: '',
+        chunks: [
+          w(20, 20.5, ' This'),
+          w(20.5, 21, ' is'),
+          w(21, 22, ' real.'),
+          ...loop("I'm just going to do it."),
+          ...loop("I'm just going to do it."),
+          ...loop('Thanks for watching guys!'),
+          // Fast but human: 4 words in 0.3 s (13 a second) stays.
+          w(30, 30.05, ' Can'),
+          w(30.05, 30.1, ' we'),
+          w(30.1, 30.2, ' open'),
+          w(30.2, 30.3, ' one?'),
+          // A lone word with a squashed time is harmless and stays.
+          w(31, 31, ' Great.'),
+        ],
+      },
+      40,
+    );
+    expect(t.segments.map((x) => x.text)).toEqual(['This is real.', 'Can we open one?', 'Great.']);
+  });
+
   it('clamps times into the audio, keeps them in order, and handles text-only output', () => {
     expect(toTranscript({ text: 'hi', chunks: [w(-1, 99, 'hi')] }, 5).segments).toEqual([
       { start: 0, end: 5, text: 'hi', words: [{ start: 0, end: 5, text: 'hi' }] },
