@@ -24,7 +24,7 @@ describe('highlights through the kernel', () => {
     if (!r.ok || !('output' in r)) throw new Error(JSON.stringify(r));
     expect(r.output.type).toBe('Highlight[]');
     expect(r.output.parents).toEqual([transcript.id]);
-    expect(r.output.producedBy).toMatchObject({ app: 'highlights', version: '1.0.0' });
+    expect(r.output.producedBy).toMatchObject({ app: 'highlights', version: '1.1.0' });
     expect(r.output.data).toEqual([
       expect.objectContaining({ start: 10, end: 32, title: "Here's why your bread comes out dense." }),
     ]);
@@ -34,11 +34,11 @@ describe('highlights through the kernel', () => {
     const { kernel } = await setup();
     expect(await kernel.check('vault:hello.txt | highlights')).toEqual({
       ok: false,
-      errors: ['step 2 (highlights@1.0.0) takes Transcript, but step 1 (vault:hello.txt) outputs Text'],
+      errors: ['step 2 (highlights@1.1.0) takes Transcript, but step 1 (vault:hello.txt) outputs Text'],
     });
     expect(await kernel.check('vault:stream.transcript | highlights --top 0')).toEqual({
       ok: false,
-      errors: ['step 2 (highlights@1.0.0): --top: must be at least 1'],
+      errors: ['step 2 (highlights@1.1.0): --top: must be at least 1'],
     });
   });
 });
