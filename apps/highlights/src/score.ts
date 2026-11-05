@@ -1,17 +1,23 @@
 /**
  * Picks the best short-clip moments from a transcript, using text alone.
  *
- * Heuristic v1: no model download, deterministic and fast (a 30-minute
+ * Heuristic v2: no model download, deterministic and fast (a 30-minute
  * transcript scores in milliseconds), so it's easy to test and tune. Each
  * candidate window gets features in [0, 1], combined with fixed weights:
  *
- *   hook        opens with a question, a "here's why"-style phrase or a number
+ *   substance   full sentences, not banter: average words per sentence
+ *   hook        opens with a "here's why"/"if you"-style phrase, a real question or a number
  *   specific    uses vocabulary that is rare in the rest of the video
- *   emphasis    exclamations and intensifiers
- *   complete    starts at a sentence start and ends at a sentence end
- *   length      long enough to hold a setup and a payoff (20–45 s works for Shorts)
- *   pace        lively but followable speech (≈2.5–3.5 words/s)
+ *   complete    stands on its own: doesn't open mid-thought ("And…", "Yeah.", "It…")
+ *   emphasis    exclamations and intensifiers, per second (not a count, which every vlog maxes out)
  *   clean       few fillers ("um", "you know") and no repetition loops
+ *   length      long enough to hold a setup and a payoff (20–45 s works for Shorts)
+ *   pace        speech people can follow (≈2.2–4.5 words/s; creators talk fast)
+ *
+ * v1 was tuned on synthetic transcripts. On a real 22-minute interview vlog
+ * its hook, emphasis and complete features were 1 for almost every window,
+ * so banter ("Did it do it? Oh my god.") outranked explanations. v2 grades
+ * those features and adds substance.
  */
 
 export interface Segment {
@@ -34,7 +40,16 @@ export interface Options {
   max: number;
 }
 
-export const WEIGHTS = { hook: 0.2, specific: 0.2, emphasis: 0.15, complete: 0.2, length: 0.1, pace: 0.05, clean: 0.1 } as const;
+export const WEIGHTS = {
+  substance: 0.2,
+  hook: 0.15,
+  specific: 0.15,
+  complete: 0.15,
+  emphasis: 0.1,
+  clean: 0.1,
+  length: 0.1,
+  pace: 0.05,
+} as const;
 
 /** The length band that scores 1, before narrowing to the user's --min/--max. */
 export const IDEAL_SECONDS: readonly [number, number] = [20, 45];
@@ -52,9 +67,15 @@ const STOP = new Set(
 
 const FILLERS = /\b(um+|uh+|erm|hmm+|you know|i mean|kind of|sort of|basically|literally)\b/g;
 const HOOKS =
-  /^(here'?s (why|how|what|the)|the (secret|trick|truth|problem|reason|key|mistake)|this is (why|how|the)|nobody|no one|never|stop|why|how|what if|did you know|imagine|the (best|worst|biggest)|if you|you (won'?t|need|have to|should))\b/;
+  /^(here'?s (why|how|what|the)|the (secret|trick|truth|problem|reason|key|mistake)|this is (why|how|the)|nobody|no one|never|stop|why|how|what if|did you know|imagine|the (best|worst|biggest)|if you|you (won'?t believe|need to know|have to see|should never))\b/;
 const INTENSIFIERS = /\b(insane|crazy|amazing|incredible|unbelievable|huge|massive|wild|literally|best|worst|biggest|never|always|everything|nothing|secret|shocking|game.?changer|mind.?blowing)\b/g;
 
+/** Openers that lean on what came before: a clip starting here starts mid-conversation. */
+const DEPENDENT = /^(and|but|so|or|because|then|also|yeah|yep|yes|no|okay|ok|alright|all right|right|oh|wow|dude|um|uh|well|like|anyway|again|hey|great|nice|sorry|exactly|totally)\b/;
+/** Openers that point at something the viewer hasn't seen. */
+const POINTING = /^(it|it's|that|that's|this|they|them|he|she|those|these)\b/;
+
+const sentences = (text: string): string[] => text.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
 const words = (text: string): string[] => text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
 const content = (text: string): string[] => words(text).map((w) => w.replace(/'/g, '')).filter((w) => w.length > 2 && !STOP.has(w));
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -86,32 +107,39 @@ export function features(
   const tokens = words(text);
   const opening = firstSentence(text).toLowerCase();
 
-  const hook = clamp((opening.endsWith('?') ? 1 : 0) + (HOOKS.test(opening) ? 1 : 0) + (/\d/.test(opening) ? 0.5 : 0));
+  // A question only hooks if it sets something up; "Did it do it?" needs what came before.
+  const openingWords = words(opening).length;
+  const question = opening.endsWith('?') ? (openingWords >= 6 ? 0.6 : 0.2) : 0;
+  const hook = clamp(Math.max(HOOKS.test(opening) ? 1 : 0, question) + (/\d/.test(opening) ? 0.3 : 0));
 
   const terms = content(text);
   const specific = terms.length && maxIdf > 0 ? clamp(terms.reduce((s, w) => s + (idfs.get(w) ?? maxIdf), 0) / terms.length / maxIdf) : 0;
 
+  // Explanations and stories run 12–20 words a sentence; banter and crosstalk 2–6.
+  const said = sentences(text);
+  const substance = said.length ? clamp((tokens.length / said.length - 4) / 12) : 0;
+
+  // About one emphatic moment every 10 s is the most that counts.
   const exclaims = (text.match(/!/g) ?? []).length;
   const intense = (lower.match(INTENSIFIERS) ?? []).length;
-  // A couple of emphatic moments is plenty; counting (not averaging) means
-  // including the setup before a punchline doesn't dilute it.
-  const emphasis = clamp((exclaims + intense) / 2);
+  const emphasis = duration > 0 ? clamp((exclaims + intense) / (duration / 10)) : 0;
 
-  const startsWell = /^["'(]?[A-Z0-9]/.test(text.trim());
-  const endsWell = /[.!?]["')]?$/.test(text.trim());
-  const complete = (startsWell ? 0.5 : 0) + (endsWell ? 0.5 : 0);
+  const first = lower.trim().replace(/^["'(]+/, '');
+  const startsAlone = DEPENDENT.test(first) ? 0 : POINTING.test(first) ? 0.5 : 1;
+  const endsWell = /[.!?]["')]?$/.test(text.trim()) ? 1 : 0;
+  const complete = 0.7 * startsAlone + 0.3 * endsWell;
 
   // 1 inside the band, falling to 0 at half its lower edge or 1.5× its upper edge.
   const [lo, hi] = band;
   const length = duration < lo ? clamp((duration - lo / 2) / (lo / 2)) : duration > hi ? clamp((1.5 * hi - duration) / (0.5 * hi)) : 1;
 
   const wps = duration > 0 ? tokens.length / duration : 0;
-  const pace = wps >= 2.5 && wps <= 3.5 ? 1 : wps < 2.5 ? clamp((wps - 1) / 1.5) : clamp((5 - wps) / 1.5);
+  const pace = wps >= 2.2 && wps <= 4.5 ? 1 : wps < 2.2 ? clamp((wps - 1) / 1.2) : clamp((6 - wps) / 1.5);
 
   const fillers = (lower.match(FILLERS) ?? []).length;
   const clean = clamp(1 - (tokens.length ? (fillers / tokens.length) * 8 : 1) - repetition(tokens) * 2);
 
-  return { hook, specific, emphasis, complete, length, pace, clean };
+  return { substance, hook, specific, complete, emphasis, clean, length, pace };
 }
 
 /** Share of 4-grams that occur more than once: Whisper's repetition loops score high. */

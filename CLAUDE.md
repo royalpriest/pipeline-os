@@ -177,7 +177,8 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] `--model base|tiny|auto` (owner chose to add tiny): default base; auto picks tiny when `navigator.deviceMemory` ≤ 4 GB. Both are `_timestamped` exports; assets named `<size>/<path>`, all on request
 - [x] Backpressure between steps: credit-based flow control (`ready { flow }`, `ack`, `credit`); a slow step pauses the ones before it, back to the source; `ps` records each step's `queuePeak`
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
-- [ ] Tune `highlights` on real creator videos (only synthetic transcripts so far); consider audio energy or a small local model as extra signals
+- [x] Tune `highlights` on a real creator video (22-min interview vlog): v1.1 adds `substance`, grades hook/emphasis/complete, widens pace; transcribe drops hallucinated segments (> 15 words/s). Top 5: 3 good + 2 bad → 4 good + 1 neutral
+- [ ] Tune `highlights` on more real videos (other formats: tutorials, gaming, podcasts); consider audio energy or a small local model for moments that work on screen but read as short lines
 - [x] Lineage-scoped reads (`request-item`, `app.readItem(type)`) and files inside JSON items (`blob` ↔ `blobRef`)
 - [x] `cut-shorts`: Highlight[] → Clip[] with `--aspect 9:16|1:1|16:9`, `--fit cover|contain`, `--pad`. WebCodecs via Mediabunny (not ffmpeg.wasm: hardware encoders, no 30 MB download, no nested worker). H.264 + AAC where the browser can encode it, else Opus
 - [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
