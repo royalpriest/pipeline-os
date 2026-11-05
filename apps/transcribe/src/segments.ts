@@ -24,6 +24,16 @@ export interface AsrOutput {
 /** Where segments break: after a sentence, at a pause, or once one runs this long. */
 export const SEGMENT = { pauseSec: 1, maxSec: 12 } as const;
 
+/**
+ * Faster than anyone talks (people manage 2–5 words a second, 7 at a
+ * stretch). Whisper's hallucinations — "Thanks for watching!" over silence,
+ * a line repeated five times, a sentence written twice where two 30 s
+ * windows overlap — get squeezed into almost no time, often exactly 0 s at
+ * a window boundary. Segments of two or more words faster than this are
+ * dropped.
+ */
+export const MAX_WORDS_PER_SEC = 15;
+
 const round = (x: number) => Math.round(x * 100) / 100;
 const sentenceEnd = /[.!?…]["')\]]*$/;
 const clauseEnd = /[,;:—–-]["')\]]*$/;
@@ -35,7 +45,7 @@ const clauseEnd = /[,;:—–-]["')\]]*$/;
  * Cleans up on the way: trims words, drops non-speech tags ("[BLANK_AUDIO]",
  * "(music)", even when Whisper splits them over several words), fills a
  * missing end with the next start or the audio's end, keeps times inside the
- * audio and in order.
+ * audio and in order, and drops hallucinated segments (see `spoken`).
  *
  * A segment ends after a word that ends a sentence, before a pause of
  * `SEGMENT.pauseSec`, or when it would run past `SEGMENT.maxSec` (at the last
@@ -96,7 +106,13 @@ export function toTranscript(out: AsrOutput, durationSec: number, language?: str
     if (sentenceEnd.test(w.text)) flush();
   }
   flush();
-  return { ...lang, segments };
+  return { ...lang, segments: segments.filter(spoken) };
+}
+
+/** False for a segment no one could have said in its time: a hallucination (see MAX_WORDS_PER_SEC). */
+export function spoken(seg: Segment): boolean {
+  const n = seg.words?.length ?? 0;
+  return n < 2 || seg.end - seg.start >= n / MAX_WORDS_PER_SEC;
 }
 
 /**
