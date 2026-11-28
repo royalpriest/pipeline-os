@@ -6,7 +6,7 @@ Unix pipes for web apps. Small, sandboxed apps declare a typed input and output,
 vault:hello.txt | upper | wordcount
 ```
 
-Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is built end to end: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. What's left is checking it on real hardware and real uploads (see [Still open](#still-open)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
+Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. A few follow-ups need real hardware and real uploads (see [Still open](#still-open)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
 
 ## Run it
 
