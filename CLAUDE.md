@@ -163,7 +163,7 @@ Files inside JSON items: apps send and receive them as `blob` fields (Blobs); th
 
 Phase 0 is done.
 
-## Current phase: Phase 1, MVP (Stream to Shorts)
+## Phase 1, MVP (Stream to Shorts) (done)
 Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shorts` (WebCodecs), `caption`, `export`. Plus the family-tree view. Gate: a 30-minute video becomes 5 captioned clips on a laptop.
 
 ### Tasks
@@ -171,22 +171,27 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] `transcribe`: Video → Transcript with Whisper base.en (q8, WASM, one thread)
 - [x] On-request assets (`"load": "request"`, `app.asset(name)`), so each device downloads only its own weights
 - [x] `transcribe` on WebGPU: `--device auto|webgpu|cpu` (auto picks WebGPU when there is an adapter, falls back to CPU). fp32 encoder + q4 decoder; works on any adapter (no shader-f16)
-- [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [x] Random-access reads of vault Blobs for apps: stored files reach the next app as one Blob (a handle to OPFS), not streamed bytes; transcribe reads only the audio through Mediabunny, so a long recording no longer sits in memory (and WebM/MKV/MP3/WAV/OGG now work)
 - [x] Investigate Whisper's ~1 GB peak on the CPU path: no avoidable copies; it is ONNX Runtime's WASM heap (77 MB of weights → 282 MB heap → 406 MB while transcribing), freed when the step ends. Numbers and options in `docs/whisper-memory.md`
 - [x] `--model base|tiny|auto` (owner chose to add tiny): default base; auto picks tiny when `navigator.deviceMemory` ≤ 4 GB. Both are `_timestamped` exports; assets named `<size>/<path>`, all on request
 - [x] Backpressure between steps: credit-based flow control (`ready { flow }`, `ack`, `credit`); a slow step pauses the ones before it, back to the source; `ps` records each step's `queuePeak`
 - [x] `highlights`: Transcript → Highlight[] with `--top`, `--min`, `--max`. Heuristic v1 (hooks, specific vocabulary, emphasis, whole sentences, length, pace, fillers/repetition); no model, deterministic
 - [x] Tune `highlights` on a real creator video (22-min interview vlog): v1.1 adds `substance`, grades hook/emphasis/complete, widens pace; transcribe drops hallucinated segments (> 15 words/s). Top 5: 3 good + 2 bad → 4 good + 1 neutral
-- [ ] Tune `highlights` on more real videos (other formats: tutorials, gaming, podcasts); consider audio energy or a small local model for moments that work on screen but read as short lines
 - [x] Lineage-scoped reads (`request-item`, `app.readItem(type)`) and files inside JSON items (`blob` ↔ `blobRef`)
 - [x] `cut-shorts`: Highlight[] → Clip[] with `--aspect 9:16|1:1|16:9`, `--fit cover|contain`, `--pad`. WebCodecs via Mediabunny (not ffmpeg.wasm: hardware encoders, no 30 MB download, no nested worker). H.264 + AAC where the browser can encode it, else Opus
-- [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
 - [x] `caption`: Clip[] → Clip[] with burnt-in Shorts-style captions (`--words`, `--position`, `--case`); current word highlighted; word times estimated from Whisper segments
 - [x] Word-level timestamps from Whisper (`return_timestamps: 'word'`, the `_timestamped` export with cross-attentions): Transcript segments carry optional `words`, and `caption` uses them (estimating only for older transcripts)
 - [x] Bundle a caption font as an asset so clips look the same on every OS: Inter Display Black (OFL, `inter-ui`), served by the shell under `/vendor/`, loaded in the worker with `FontFace`; system fonts only as a fallback
 - [x] `export`: Clip[] → File, one ZIP (stored, in-house writer) with the clips named after their titles, an .srt per clip and clips.csv; the shell offers it as a download
 - [x] Family-tree view: any item's ancestors and descendants as a top-down graph (generations as rows, fan-out sideways, dashed curves for extra reads such as clips → source video); click a node to centre on it
+
+Phase 1 is done: the owner called it complete as built. These follow-ups need real hardware, real videos or real accounts, so they stay open but are not the next task to pick up:
+
+- [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
+- [ ] Tune `highlights` on more real videos (other formats: tutorials, gaming, podcasts); consider audio energy or a small local model for moments that work on screen but read as short lines
+- [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
+
+No phase is active. Ask the owner before starting new work.
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
 
