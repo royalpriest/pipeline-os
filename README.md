@@ -6,7 +6,7 @@ Unix pipes for web apps. Small, sandboxed apps declare a typed input and output,
 vault:hello.txt | upper | wordcount
 ```
 
-Phase 0 (the kernel) is done. **Phase 1** has started: `transcribe` turns a video into a timed transcript with Whisper, on your device. See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
+Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is built end to end: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. What's left is checking it on real hardware and real uploads (see [Still open](#still-open)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
 
 ## Run it
 
@@ -155,5 +155,13 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 - transcribe reads MP4/MOV, WebM/MKV, MP3, WAV, OGG and FLAC, with whatever audio codecs the browser decodes. Stored videos reach apps as Blobs read with random access, so a long recording's size doesn't matter; Whisper itself peaks at about 1 GB on the CPU.
 - transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
 - Pipelines are linear: one source, one input per step.
-- Apps cannot read extra vault items yet, so `permissions.read` is validated but has nothing to grant.
+- Apps read extra vault items only from their input's lineage (`app.readItem(type)`), and only types listed in `permissions.read`.
 - iframe apps and cloud steps are refused by the registry.
+
+## Still open
+
+These need real hardware, real videos or real accounts, so they can't be closed from CI:
+
+- **WebGPU speed on a real laptop GPU.** Only SwiftShader has been tested. The Phase 1 gate is 30 minutes of video in well under 30 minutes.
+- **Opus audio on upload.** On Linux Chromium the clips carry Opus in MP4. Check that YouTube, TikTok and Instagram accept it, or add another way to get AAC.
+- **highlights on more formats.** Tuned on one interview vlog; tutorials, gaming and podcasts are untested.
