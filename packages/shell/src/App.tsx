@@ -4,6 +4,7 @@ import type { Lineage } from '@pipeline-os/vault';
 import type { VaultItem } from '@pipeline-os/types';
 import { kernel, vault } from './kernel.ts';
 import { FamilyTree } from './FamilyTree.tsx';
+import { elapsed } from './elapsed.ts';
 
 const EXAMPLES = [
   'vault:hello.txt | upper | wordcount',
@@ -73,7 +74,7 @@ export function App() {
     <main>
       <header>
         <h1>Pipeline OS</h1>
-        <p>Unix pipes for web apps. Phase 0 shell: everything runs in this tab and stays on this device.</p>
+        <p>Unix pipes for web apps. Everything runs in this tab and stays on this device.</p>
       </header>
 
       <form onSubmit={submit} className="prompt">
@@ -342,6 +343,7 @@ function Ps() {
               <th>app</th>
               <th>status</th>
               <th>in/out</th>
+              <th>time</th>
               <th />
             </tr>
           </thead>
@@ -374,6 +376,7 @@ function PsRow({ p }: { p: ProcessInfo }) {
       <td>
         {p.chunksIn}/{p.chunksOut}
       </td>
+      <td title={p.progress?.note}>{elapsed((p.endedAt ?? Date.now()) - p.startedAt)}</td>
       <td>
         {live && (
           <button type="button" onClick={() => kernel.kill(p.runId)} aria-label={`kill ${p.app}`}>
