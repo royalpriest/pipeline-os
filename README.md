@@ -40,6 +40,7 @@ packages/
   vault/     Dexie (IndexedDB) items, OPFS blobs, lineage(id)
   kernel/    registry, runtime, sandbox, process table, permissions, text-shell parser
   app-sdk/   connect(): handshake, onInput / onEnd / emit / end / progress
+  aac/       AAC decoding (FFmpeg → WASM) for browsers whose WebCodecs lacks it
   shell/     React + Vite: prompt, ps, vault, lineage
 apps/
   upper/     Text → Text
@@ -152,7 +153,7 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 ## Known limits
 
 - cut-shorts reframes with a fixed centre crop; it doesn't follow faces or action yet.
-- transcribe reads MP4/MOV, WebM/MKV, MP3, WAV, OGG and FLAC, with whatever audio codecs the browser decodes. Stored videos reach apps as Blobs read with random access, so a long recording's size doesn't matter; Whisper itself peaks at about 1 GB on the CPU.
+- transcribe reads MP4/MOV, WebM/MKV, MP3, WAV, OGG and FLAC, with whatever audio codecs the browser decodes. AAC works everywhere: where the browser can't decode it (Brave, Chromium without proprietary codecs), a WebAssembly build of FFmpeg's AAC decoder takes over ([packages/aac](packages/aac/README.md)). Stored videos reach apps as Blobs read with random access, so a long recording's size doesn't matter; Whisper itself peaks at about 1 GB on the CPU.
 - transcribe on the CPU (one thread) runs about 2× faster than real time in testing, so 30 minutes takes roughly 15. WebGPU speed on a real GPU hasn't been measured yet: the test machine only had SwiftShader, a software adapter.
 - Pipelines are linear: one source, one input per step.
 - Apps read extra vault items only from their input's lineage (`app.readItem(type)`), and only types listed in `permissions.read`.

@@ -6,6 +6,7 @@
   "exports": { ".": "./src/app.ts", "./pipe.json": "./pipe.json", "./worker": "./src/index.ts" },
   "scripts": { "typecheck": "tsc -p tsconfig.json" },
   "dependencies": {
+    "@pipeline-os/aac": "workspace:*",
     "@pipeline-os/app-sdk": "workspace:*",
     "mediabunny": "1.65.0"
   },
