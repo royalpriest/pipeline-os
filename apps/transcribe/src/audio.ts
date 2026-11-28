@@ -1,4 +1,5 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
+import { ensureDecodable } from '@pipeline-os/aac';
 import { downmix, Resampler, WHISPER_RATE } from './resample.ts';
 
 export interface ExtractedAudio {
@@ -16,7 +17,9 @@ export interface ExtractedAudio {
  * recording never sits in memory, and it doesn't matter whether the index
  * comes before or after the media data. Formats: MP4/MOV, WebM/MKV, MP3,
  * WAV, OGG, FLAC, ADTS; codecs: whatever the browser's WebCodecs decodes
- * (AAC, Opus, MP3, FLAC, Vorbis, PCM...).
+ * (AAC, Opus, MP3, FLAC, Vorbis, PCM...). Where the browser can't decode
+ * AAC (Brave, Chromium without proprietary codecs), a WebAssembly build of
+ * FFmpeg's AAC decoder takes over (@pipeline-os/aac).
  */
 export async function extractAudio(file: Blob, onProgress?: (fraction: number) => void): Promise<ExtractedAudio> {
   if (!file.size) throw new Error('the video is empty');
@@ -29,7 +32,7 @@ export async function extractAudio(file: Blob, onProgress?: (fraction: number) =
   }
   if (!track) throw new Error('no audio track found');
   const codec = track.codec ?? 'unknown';
-  if (!(await track.canDecode())) throw new Error(`this browser can't decode ${codec} audio`);
+  if (!(await ensureDecodable(track))) throw new Error(`this browser can't decode ${codec} audio`);
 
   const durationSec = await track.computeDuration();
   let resampler: Resampler | undefined;

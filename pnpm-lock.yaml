@@ -54,6 +54,9 @@ importers:
 
   apps/cut-shorts:
     dependencies:
+      '@pipeline-os/aac':
+        specifier: workspace:*
+        version: link:../../packages/aac
       '@pipeline-os/app-sdk':
         specifier: workspace:*
         version: link:../../packages/app-sdk
@@ -96,6 +99,9 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@22.20.5)
+      '@pipeline-os/aac':
+        specifier: workspace:*
+        version: link:../../packages/aac
       '@pipeline-os/app-sdk':
         specifier: workspace:*
         version: link:../../packages/app-sdk
@@ -118,6 +124,12 @@ importers:
       '@pipeline-os/app-sdk':
         specifier: workspace:*
         version: link:../../packages/app-sdk
+
+  packages/aac:
+    devDependencies:
+      mediabunny:
+        specifier: 1.65.0
+        version: 1.65.0
 
   packages/app-sdk:
     dependencies:

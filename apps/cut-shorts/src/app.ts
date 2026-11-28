@@ -11,6 +11,7 @@ import {
   canEncodeAudio,
   canEncodeVideo,
 } from 'mediabunny';
+import { ensureDecodable } from '@pipeline-os/aac';
 import { clipRange, frameFor, type Aspect, type Fit } from './geometry.ts';
 
 interface Highlight {
@@ -57,6 +58,9 @@ export function cutShorts(endpoint?: Endpoint): void {
     const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error('the source has no video track');
+    // Without this, browsers that can't decode AAC would drop the audio from every clip.
+    const audioTrack = await input.getPrimaryAudioTrack();
+    if (audioTrack) await ensureDecodable(audioTrack);
     const duration = await input.computeDuration();
     const { crop, size } = frameFor({ width: track.displayWidth, height: track.displayHeight }, aspect, fit);
 
