@@ -6,7 +6,7 @@ Unix pipes for web apps. Small, sandboxed apps declare a typed input and output,
 vault:hello.txt | upper | wordcount
 ```
 
-Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. A few follow-ups need real hardware and real uploads (see [Still open](#still-open)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
+Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. Development is paused; a few checks that need real hardware and real uploads were never run (see [Not verified](#not-verified)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
 
 ## Run it
 
@@ -159,9 +159,9 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 - Apps read extra vault items only from their input's lineage (`app.readItem(type)`), and only types listed in `permissions.read`.
 - iframe apps and cloud steps are refused by the registry.
 
-## Still open
+## Not verified
 
-These need real hardware, real videos or real accounts, so they can't be closed from CI:
+The project is paused. These checks need real hardware, real videos or real accounts and were never run:
 
 - **WebGPU speed on a real laptop GPU.** Only SwiftShader has been tested. The Phase 1 gate is 30 minutes of video in well under 30 minutes.
 - **Opus audio on upload.** On Linux Chromium the clips carry Opus in MP4. Check that YouTube, TikTok and Instagram accept it, or add another way to get AAC.

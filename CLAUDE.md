@@ -183,15 +183,17 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] Word-level timestamps from Whisper (`return_timestamps: 'word'`, the `_timestamped` export with cross-attentions): Transcript segments carry optional `words`, and `caption` uses them (estimating only for older transcripts)
 - [x] Bundle a caption font as an asset so clips look the same on every OS: Inter Display Black (OFL, `inter-ui`), served by the shell under `/vendor/`, loaded in the worker with `FontFace`; system fonts only as a fallback
 - [x] `export`: Clip[] → File, one ZIP (stored, in-house writer) with the clips named after their titles, an .srt per clip and clips.csv; the shell offers it as a download
+- [x] AAC fallback for browsers whose WebCodecs can't decode it (Brave, Chromium without proprietary codecs): `packages/aac`, FFmpeg's AAC decoder in WASM, registered with Mediabunny only when needed; used by transcribe and cut-shorts
+- [x] `ps` shows each step's run time
 - [x] Family-tree view: any item's ancestors and descendants as a top-down graph (generations as rows, fan-out sideways, dashed curves for extra reads such as clips → source video); click a node to centre on it
 
-Phase 1 is done: the owner called it complete as built. These follow-ups need real hardware, real videos or real accounts, so they stay open but are not the next task to pick up:
+Phase 1 is done, and the project was wrapped up on 2026-12-13: development is paused. These follow-ups were never run (they need real hardware, real videos or real accounts) and are parked, not scheduled:
 
 - [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [ ] Tune `highlights` on more real videos (other formats: tutorials, gaming, podcasts); consider audio energy or a small local model for moments that work on screen but read as short lines
 - [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
 
-No phase is active. Ask the owner before starting new work.
+The project is paused. Don't start new work, including the parked items above, unless the owner asks.
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
 
