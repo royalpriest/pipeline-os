@@ -16,7 +16,7 @@
     "@huggingface/transformers": "4.3.2",
     "@pipeline-os/aac": "workspace:*",
     "@pipeline-os/app-sdk": "workspace:*",
-    "mediabunny": "1.65.0"
+    "mediabunny": "1.66.8"
   },
   "devDependencies": {
     "@pipeline-os/types": "workspace:*"

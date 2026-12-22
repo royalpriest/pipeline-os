@@ -8,7 +8,7 @@
   "dependencies": {
     "@pipeline-os/app-sdk": "workspace:*",
     "inter-ui": "4.1.1",
-    "mediabunny": "1.65.0"
+    "mediabunny": "1.66.8"
   },
   "devDependencies": { "@pipeline-os/types": "workspace:*" }
 }
