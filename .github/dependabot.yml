@@ -14,6 +14,9 @@ updates:
       # (pnpm --filter @pipeline-os/app-transcribe assets).
       - dependency-name: "@huggingface/transformers"
       - dependency-name: onnxruntime-web
+      # Node's types follow the Node version CI and Vercel run (22), not the newest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
