@@ -187,13 +187,13 @@ Apps: `transcribe` (Whisper via transformers.js/WebGPU), `highlights`, `cut-shor
 - [x] `ps` shows each step's run time
 - [x] Family-tree view: any item's ancestors and descendants as a top-down graph (generations as rows, fan-out sideways, dashed curves for extra reads such as clips → source video); click a node to centre on it
 
-Phase 1 is done, and the project was wrapped up on 2026-12-13: development is paused. These follow-ups were never run (they need real hardware, real videos or real accounts) and are parked, not scheduled:
+Phase 1 is done, and the project was wrapped up on 2026-12-13. Since 2026-12-22 it has been public (MIT, pipeline-os.vercel.app), with occasional updates while the owner tests it. These follow-ups were never run (they need real hardware, real videos or real accounts) and are parked, not scheduled:
 
 - [ ] Measure WebGPU speed on a real laptop GPU (only SwiftShader was available so far) and check the gate: 30 min of video well under 30 min
 - [ ] Tune `highlights` on more real videos (other formats: tutorials, gaming, podcasts); consider audio energy or a small local model for moments that work on screen but read as short lines
 - [ ] Check that Opus-in-MP4 clips upload to YouTube/TikTok/Instagram, or transcode audio to AAC another way (Linux Chromium has no AAC encoder)
 
-The project is paused. Don't start new work, including the parked items above, unless the owner asks.
+Don't start new work, including the parked items above, unless the owner asks. Releases follow docs/maintaining.md: one PR per change, an entry in CHANGELOG.md, and `main` deploys on merge.
 
 **Out of scope until later:** accounts, payments, mobile, collaboration, posting to social platforms, marketplace, cloud runner, MCP bridge.
 

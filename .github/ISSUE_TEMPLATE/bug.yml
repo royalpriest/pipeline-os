@@ -1,0 +1,43 @@
+name: Bug report
+description: Something broke or gave a wrong result
+labels: [bug]
+body:
+  - type: input
+    id: pipeline
+    attributes:
+      label: Pipeline
+      description: What you typed in the shell
+      placeholder: "vault:stream.mp4 | transcribe | highlights --top 5 | cut-shorts | caption"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, what you got, and any error shown in the run or in ps
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Chrome 143, Brave 1.85, Safari 26…
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: "MacBook Air M2, 16 GB / Windows laptop, RTX 3060 / Pixel 9"
+  - type: input
+    id: media
+    attributes:
+      label: Video (if any)
+      description: Length, format and where it came from (OBS, phone, YouTube download…)
+      placeholder: "32 min, MP4 (H.264/AAC), OBS recording"
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output
+      description: Anything red in the browser's developer console
+      render: text

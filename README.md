@@ -10,7 +10,7 @@ vault:hello.txt | upper | wordcount
 
 ![The shell: a patch drawn as a rack of modules, with the cables into and out of the hovered module showing](docs/images/patch-bay-dark.png)
 
-Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. Development is paused; a few checks that need real hardware and real uploads were never run (see [Not verified](#not-verified)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
+**Status: public preview.** Phase 0 (the kernel) and Phase 1 (Stream to Shorts) are done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. It's updated now and then, and a few checks that need real hardware and real uploads were never run (see [Not verified](#not-verified)). Bug reports are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md), and the update routine is in [docs/maintaining.md](docs/maintaining.md). [CLAUDE.md](CLAUDE.md) has the product brief, principles and roadmap.
 
 ## Run it
 
@@ -175,8 +175,12 @@ What it does not do yet: apps share the shell's origin, so a malicious app could
 
 ## Not verified
 
-The project is paused. These checks need real hardware, real videos or real accounts and were never run:
+These checks need real hardware, real videos or real accounts and were never run:
 
 - **WebGPU speed on a real laptop GPU.** Only SwiftShader has been tested. The Phase 1 gate is 30 minutes of video in well under 30 minutes.
 - **Opus audio on upload.** On Linux Chromium the clips carry Opus in MP4. Check that YouTube, TikTok and Instagram accept it, or add another way to get AAC.
 - **highlights on more formats.** Tuned on one interview vlog; tutorials, gaming and podcasts are untested.
+
+## License
+
+MIT, see [LICENSE](LICENSE). `packages/aac` bundles FFmpeg's AAC decoder under the LGPL 2.1 or later (see [its README](packages/aac/README.md)), and the fonts are under the SIL Open Font License.

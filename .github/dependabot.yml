@@ -1,0 +1,23 @@
+# Monthly, grouped, so updates arrive as at most a couple of PRs a month.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # transformers.js and ONNX Runtime pin the Whisper assets' hashes; update them by hand
+      # (pnpm --filter @pipeline-os/app-transcribe assets).
+      - dependency-name: "@huggingface/transformers"
+      - dependency-name: onnxruntime-web
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

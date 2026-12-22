@@ -1,0 +1,11 @@
+name: Idea or app request
+description: A new app, type or shell feature
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: The job you're trying to get done, and if it's an app, its input and output types (e.g. Transcript → Chapter[])
+    validations:
+      required: true
