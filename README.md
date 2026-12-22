@@ -6,6 +6,10 @@ Unix pipes for web apps. Small, sandboxed apps declare a typed input and output,
 vault:hello.txt | upper | wordcount
 ```
 
+**Try it:** [pipeline-os.vercel.app](https://pipeline-os.vercel.app). It runs entirely in your browser tab: nothing you add is uploaded.
+
+![The shell: a patch drawn as a rack of modules, with the cables into and out of the hovered module showing](docs/images/patch-bay-dark.png)
+
 Phase 0 (the kernel) is done. **Phase 1**, Stream to Shorts, is done: `transcribe | highlights | cut-shorts | caption | export` turns a long video into captioned vertical clips in a ZIP, on your device. Development is paused; a few checks that need real hardware and real uploads were never run (see [Not verified](#not-verified)). See [CLAUDE.md](CLAUDE.md) for the product brief, principles and roadmap.
 
 ## Run it
@@ -26,9 +30,19 @@ In the shell, try:
 | `vault:hello.txt \| wordcount \| upper` | Refused before anything runs: `step 3 (upper@1.0.0) takes Text, but step 2 (wordcount@1.0.0) outputs Number` |
 | `vault:hello.txt \| sleep --ms 30000 \| upper` | Runs for 30 s. Press **kill** on the sleep row in `ps`: it is marked `killed` and the rest of the pipeline `cancelled` |
 
+### The patch bay
+
+The shell draws the patch you type as a rack of hardware modules, one per step, and type-checks it as you type. Each module shows its `app@version`, a status light, a screen with its progress or output, knobs for its options, and in/out jacks coloured by type (Video, Transcript, Highlight[], Clip[], File, Text, Number). Cables stay hidden until you hover, focus or tap a module, and then show what it is patched to. A patch the type check refuses still draws, with a dashed red cable between the jacks that don't fit. Clips come out as a tray of cartridges. There are light and dark themes, and on a phone the rack becomes one column.
+
+| Refused patch (light) | Phone |
+|---|---|
+| ![wordcount outputs Number, upper takes Text: the cable between them is dashed red](docs/images/patch-bay-refused-light.png) | <img src="docs/images/patch-bay-phone.png" alt="The rack as one column on a phone" width="260"> |
+
 You can add your own text and video files to the vault from the panel on the right. Click any vault item, or **family tree** under a result's lineage, to see everything it came from and everything made from it: generations top to bottom, several runs from one source side by side, and dashed lines where a step also read an older item (cut-shorts reading the source video, caption reading the transcript). Click a node to centre the tree on it. Add an MP4 or MOV and the prompt fills in `vault:<file> | transcribe | highlights --top 5 | cut-shorts | caption`. The clips play in the result and can be downloaded. It runs on WebGPU when the browser offers a GPU adapter and on the CPU otherwise (`--device webgpu` or `--device cpu` to force one). The first run downloads the ONNX Runtime and the Whisper weights for that model and device (base.en: about 106 MB for the CPU, 236 MB for WebGPU; tiny.en: 70 MB and 149 MB), checks them and caches them; later runs start straight away.
 
 `node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
+
+Deploys: Vercel builds `main` with `vercel.json` (pnpm install, `pnpm build`, serving `packages/shell/dist`) and sends the app worker its CSP header, the same one `vite preview` sends.
 
 `node scripts/smoke-e2e.cjs http://localhost:5173/` checks the same three things in Chromium (it needs Playwright installed where Node can find it).
 
@@ -41,7 +55,7 @@ packages/
   kernel/    registry, runtime, sandbox, process table, permissions, text-shell parser
   app-sdk/   connect(): handshake, onInput / onEnd / emit / end / progress
   aac/       AAC decoding (FFmpeg → WASM) for browsers whose WebCodecs lacks it
-  shell/     React + Vite: prompt, ps, vault, lineage
+  shell/     React + Vite: prompt, patch bay, ps, vault, lineage, family tree
 apps/
   upper/     Text → Text
   wordcount/ Text → Number
