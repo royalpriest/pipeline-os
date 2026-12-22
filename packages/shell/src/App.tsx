@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import type { ProcessInfo, RunResult } from '@pipeline-os/kernel';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import type { CheckResult, ProcessInfo, RunResult } from '@pipeline-os/kernel';
 import type { Lineage } from '@pipeline-os/vault';
 import type { VaultItem } from '@pipeline-os/types';
 import { kernel, vault } from './kernel.ts';
 import { FamilyTree } from './FamilyTree.tsx';
 import { elapsed } from './elapsed.ts';
+import { Rack } from './Rack.tsx';
+import { modulesFromPlan, sketchModules, typeClass, type ModuleSpec } from './rack.ts';
+import { parsePipeline } from '@pipeline-os/kernel';
+import { ThemeToggle } from './theme.tsx';
 
 const EXAMPLES = [
   'vault:hello.txt | upper | wordcount',
@@ -29,6 +33,15 @@ export function App() {
   const [treeFor, setTreeFor] = useState<string>();
   const [vaultVersion, setVaultVersion] = useState(0);
   const nextId = useRef(1);
+  const procs = useProcs();
+  const check = useCheck(command, vaultVersion);
+  const active = runs.find((r) => r.command === command.trim() && r.pipelineRunId)?.pipelineRunId;
+  const rackProcs = useMemo(
+    () => new Map(procs.filter((p) => p.pipelineRunId === active).map((p) => [p.step, p])),
+    [procs, active],
+  );
+  const outputs = useStepOutputs(rackProcs, check);
+  const modules = check?.modules ?? [];
 
   const refreshVault = useCallback(() => {
     setVaultVersion((v) => v + 1);
@@ -70,15 +83,45 @@ export function App() {
     if (video) setCommand(`vault:${quote(video.name)} | transcribe | highlights --top 5 | cut-shorts | caption`);
   }
 
+  const steps = [...rackProcs.values()];
+  const runMs = steps.length ? Math.max(...steps.map((p) => p.endedAt ?? Date.now())) - Math.min(...steps.map((p) => p.startedAt)) : 0;
+
   return (
     <main>
-      <header>
-        <h1>Pipeline OS</h1>
-        <p>Unix pipes for web apps. Everything runs in this tab and stays on this device.</p>
+      <header className="top">
+        <div>
+          <div className="brand">
+            <b aria-hidden />
+            Pipeline OS · local · network off
+          </div>
+          <h1>
+            Pipeline <em>OS</em>
+          </h1>
+          <p className="tagline">Unix pipes for web apps. Everything runs in this tab and stays on this device.</p>
+        </div>
+        <div className="top-right">
+          <ThemeToggle />
+          <dl className="meters">
+            <div className="meter">
+              <dt>Steps</dt>
+              <dd>{modules.length}</dd>
+            </div>
+            <div className="meter">
+              <dt>Run time</dt>
+              <dd>{runMs ? elapsed(runMs) : '–'}</dd>
+            </div>
+            <div className="meter">
+              <dt>Uploaded</dt>
+              <dd>
+                0<span>B</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
       </header>
 
       <form onSubmit={submit} className="prompt">
-        <span aria-hidden>$</span>
+        <span aria-hidden>patch:</span>
         <input
           aria-label="Pipeline"
           value={command}
@@ -86,7 +129,12 @@ export function App() {
           spellCheck={false}
           autoFocus
         />
-        <button type="submit">Run</button>
+        <button type="submit" className="primary">
+          <svg className="i" viewBox="0 0 24 24" aria-hidden>
+            <path d="M7 5l11 7-11 7z" />
+          </svg>
+          Run
+        </button>
       </form>
       <div className="examples">
         Try:
@@ -97,23 +145,99 @@ export function App() {
         ))}
       </div>
 
+      {modules.length > 0 && (
+        <Rack modules={modules} refused={check && !check.ok ? check.errors : undefined} procs={rackProcs} outputs={outputs} preview={preview} />
+      )}
+
       <div className="columns">
         <section aria-label="Output" className="output">
           {treeFor && (
             <FamilyTree itemId={treeFor} version={vaultVersion} preview={preview} onFocus={setTreeFor} onClose={() => setTreeFor(undefined)} />
           )}
-          {runs.length === 0 && <p className="muted">Run a pipeline to see its result and lineage here.</p>}
+          {runs.length === 0 && <p className="muted empty">Run a pipeline to see its result and lineage here.</p>}
           {runs.map((r) => (
             <RunView key={r.id} run={r} onTree={setTreeFor} />
           ))}
         </section>
         <aside>
-          <Ps />
+          <Ps procs={procs} />
           <VaultList items={items} onUpload={upload} onTree={setTreeFor} />
         </aside>
       </div>
+      <p className="local">
+        <span className="led on" aria-hidden />
+        Everything runs in this tab. Nothing leaves your device.
+      </p>
     </main>
   );
+}
+
+function useProcs() {
+  return useSyncExternalStore(
+    (fn) => kernel.processes.subscribe(fn),
+    () => kernel.processes.list(),
+  );
+}
+
+type Checked = CheckResult & { modules: ModuleSpec[] };
+
+/** Type-check the patch as it's typed, so the rack shows it before it runs. */
+function useCheck(command: string, vaultVersion: number): Checked | undefined {
+  const [check, setCheck] = useState<Checked>();
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      void checkPatch(command.trim()).then((c) => live && setCheck(c));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [command, vaultVersion]);
+  return check;
+}
+
+async function checkPatch(text: string): Promise<Checked> {
+  try {
+    const c = await kernel.check(text);
+    if (c.ok) return { ...c, modules: modulesFromPlan(c.plan) };
+    // Refused: still draw the patch, so the rack can point at the jacks that don't fit.
+    let modules: ModuleSpec[] = [];
+    try {
+      const pipeline = parsePipeline(text);
+      const first = pipeline.steps[0];
+      const src = first && 'source' in first ? await vault.resolve(first.source) : undefined;
+      modules = sketchModules(pipeline, { name: src?.name, type: src?.type }, (spec) => kernel.registry.resolve(spec));
+    } catch {
+      // A syntax error: nothing to draw.
+    }
+    return { ...c, modules };
+  } catch (e) {
+    return { ok: false, errors: [e instanceof Error ? e.message : String(e)], modules: [] };
+  }
+}
+
+/** Each finished step's output item (the source is the vault item itself). */
+function useStepOutputs(procs: Map<number, ProcessInfo>, check: Checked | undefined): Map<number, VaultItem> {
+  const [items, setItems] = useState(new Map<string, VaultItem>());
+  const wanted = [...procs.values()].filter((p) => p.status === 'done' && p.writes[0]).map((p) => p.writes[0] as string);
+  const key = wanted.join(',');
+  useEffect(() => {
+    let live = true;
+    void Promise.all(wanted.filter((id) => !items.has(id)).map((id) => vault.get(id))).then((got) => {
+      if (live && got.some(Boolean)) setItems((m) => new Map([...m, ...got.flatMap((i) => (i ? [[i.id, i] as const] : []))]));
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]); // the ids are the dependency
+  const out = new Map<number, VaultItem>();
+  if (check?.ok) out.set(1, check.plan.source.item);
+  for (const p of procs.values()) {
+    const item = p.writes[0] && items.get(p.writes[0]);
+    if (item) out.set(p.step, item);
+  }
+  return out;
 }
 
 function RunView({ run, onTree }: { run: Run; onTree: (id: string) => void }) {
@@ -142,7 +266,7 @@ function RunView({ run, onTree }: { run: Run; onTree: (id: string) => void }) {
             <FileView item={run.result} />
           ) : (
             <div className="result" data-testid="result">
-              <span className="type">{run.result.type}</span> {preview(run.result, 400)}
+              <span className={`type t-${typeClass(run.result.type)}`}>{run.result.type}</span> {preview(run.result, 400)}
             </div>
           )}
           {run.lineage && <LineageView lineage={run.lineage} onTree={onTree} />}
@@ -162,7 +286,7 @@ function TranscriptView({ item }: { item: VaultItem }) {
   const segments = ((item.data as { segments?: Segment[] } | undefined)?.segments ?? []) as Segment[];
   return (
     <div className="result transcript" data-testid="result">
-      <span className="type">Transcript</span> {segments.length} segments
+      <span className="type t-transcript">Transcript</span> {segments.length} segments
       <ol>
         {segments.map((s, i) => (
           <li key={i}>
@@ -185,7 +309,7 @@ function HighlightsView({ item }: { item: VaultItem }) {
   const list = (item.data ?? []) as HighlightData[];
   return (
     <div className="result highlights" data-testid="result">
-      <span className="type">Highlight[]</span> {list.length} highlights, best first
+      <span className="type t-highlight">Highlight[]</span> {list.length} highlights, best first
       <ol>
         {list.map((h, i) => (
           <li key={i}>
@@ -237,25 +361,39 @@ function ClipsView({ item }: { item: VaultItem }) {
   }, [item.id]); // clips belong to the item, so its id is the dependency
   return (
     <div className="result clips" data-testid="result">
-      <span className="type">Clip[]</span> {clips.length} clips
-      <p className="muted hint">
-        Add <code>| export</code> to the pipeline to get them all in one ZIP, with an .srt caption file each and a clips.csv.
-      </p>
-      <ol>
+      <div className="tray-h">
+        <div>
+          <h3 className="tray-title">Out of the tray</h3>
+          <p className="muted">
+            <span className="type t-clip">Clip[]</span> {clips.length} clips, best first. Add <code>| export</code> to the pipeline to get them
+            all in one ZIP, with an .srt caption file each and a clips.csv.
+          </p>
+        </div>
+      </div>
+      <div className="slotlip" aria-hidden />
+      <ol className="tray">
         {clips.map((c, i) => (
-          <li key={i}>
-            {urls[i] ? <video src={urls[i]} controls preload="metadata" data-testid="clip" /> : <div className="clip-placeholder" />}
-            <div>
-              <time>
-                {clock(c.start)}–{clock(c.end)}
-              </time>{' '}
-              {c.title}
+          <li key={i} className="cart">
+            <span className="notch" aria-hidden />
+            <div className="short">
+              {urls[i] ? <video src={urls[i]} controls preload="metadata" data-testid="clip" /> : <div className="clip-placeholder" />}
+              <span className="dur">{clock(c.end - c.start)}</span>
             </div>
-            {urls[i] && (
-              <a href={urls[i]} download={`clip-${i + 1}.mp4`}>
-                download
-              </a>
-            )}
+            <div className="lab">
+              <b>#{i + 1}</b>
+              {urls[i] && (
+                <a href={urls[i]} download={`clip-${i + 1}.mp4`}>
+                  <svg className="i" viewBox="0 0 24 24" aria-hidden>
+                    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+                  </svg>
+                  Save clip
+                </a>
+              )}
+            </div>
+            <p>{c.title}</p>
+            <small>
+              from {clock(c.start)}–{clock(c.end)} · {c.aspect}
+            </small>
           </li>
         ))}
       </ol>
@@ -289,7 +427,7 @@ function FileView({ item }: { item: VaultItem }) {
   }, [item.id]); // the file belongs to the item, so its id is the dependency
   return (
     <div className="result file" data-testid="result">
-      <span className="type">File</span> {file.name} ({(file.size / 1e6).toFixed(1)} MB){' '}
+      <span className="type t-file">File</span> {file.name} ({(file.size / 1e6).toFixed(1)} MB){' '}
       {url && (
         <a href={url} download={file.name} data-testid="download">
           download
@@ -314,7 +452,7 @@ function LineageView({ lineage, onTree }: { lineage: Lineage; onTree: (id: strin
         {chain.map((item) => (
           <li key={item.id}>
             <span className="node">{item.producedBy ? `${item.producedBy.app}@${item.producedBy.version}` : item.name ?? 'source'}</span>
-            <span className="type">{item.type}</span>
+            <span className={`type t-${typeClass(item.type)}`}>{item.type}</span>
             <code title={item.id}>{item.id.slice(0, 8)}</code>
             <span className="muted">{preview(item, 40)}</span>
           </li>
@@ -324,11 +462,7 @@ function LineageView({ lineage, onTree }: { lineage: Lineage; onTree: (id: strin
   );
 }
 
-function Ps() {
-  const procs = useSyncExternalStore(
-    (fn) => kernel.processes.subscribe(fn),
-    () => kernel.processes.list(),
-  );
+function Ps({ procs }: { procs: readonly ProcessInfo[] }) {
   return (
     <section aria-label="Processes">
       <h2>ps</h2>
@@ -409,7 +543,7 @@ function VaultList({
             <button type="button" className="link node" onClick={() => onTree(i.id)} title="Show its family tree">
               {i.name ? `vault:${i.name}` : i.producedBy ? `${i.producedBy.app} output` : i.id.slice(0, 8)}
             </button>
-            <span className="type">{i.type}</span>
+            <span className={`type t-${typeClass(i.type)}`}>{i.type}</span>
             <span className="muted">{preview(i, 30)}</span>
           </li>
         ))}
