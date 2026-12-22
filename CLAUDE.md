@@ -211,4 +211,3 @@ Don't start new work, including the parked items above, unless the owner asks. R
 - Run `pnpm check` (typecheck, lint, tests) before pushing; `pnpm schemas` after changing a schema
 - `pnpm --filter @pipeline-os/app-transcribe assets` after changing the Whisper model or transformers.js version
 - Browser checks: `scripts/smoke-e2e.cjs` (CI) and `scripts/transcribe-e2e.cjs` (manual, downloads the model)
-- Owner's existing repos that may become apps later: `royalpriest/media-vault`, `royalpriest/Football-Injury-Risk`, `royalpriest/northstar-baseball`
