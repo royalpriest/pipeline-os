@@ -3,6 +3,7 @@ import type { Lineage } from '@pipeline-os/vault';
 import type { VaultItem } from '@pipeline-os/types';
 import { vault } from './kernel.ts';
 import { DEFAULT_SIZES, layoutTree } from './tree.ts';
+import { typeClass } from './rack.ts';
 
 interface Props {
   itemId: string;
@@ -80,7 +81,7 @@ export function FamilyTree({ itemId, version, preview, onFocus, onClose }: Props
               >
                 <span className="tree-label">
                   <b>{label(node)}</b>
-                  <span className="type">{node.type}</span>
+                  <span className={`type t-${typeClass(node.type)}`}>{node.type}</span>
                 </span>
                 <span className="muted tree-preview">{preview(node, 34)}</span>
                 <span className="muted tree-time">{time(node.createdAt)}</span>

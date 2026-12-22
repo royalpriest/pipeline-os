@@ -10,6 +10,9 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource/big-shoulders-display": "^5.3.1",
+    "@fontsource/geist": "^5.3.1",
+    "@fontsource/geist-mono": "^5.3.1",
     "@pipeline-os/app-caption": "workspace:*",
     "@pipeline-os/app-cut-shorts": "workspace:*",
     "@pipeline-os/app-export": "workspace:*",
