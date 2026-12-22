@@ -42,7 +42,7 @@ You can add your own text and video files to the vault from the panel on the rig
 
 `node scripts/transcribe-e2e.cjs http://localhost:5173/ video.mp4 "expected phrase"` runs transcribe in Chromium (not in CI: it downloads the model). `DEVICE=webgpu` forces the GPU path; on a machine without a GPU, `CHROMIUM_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-webgpu-adapter=swiftshader"` gives Chromium a software adapter (correct, but far slower than a real GPU).
 
-Deploys: Vercel builds `main` with `vercel.json` (pnpm install, `pnpm build`, serving `packages/shell/dist`) and sends the app worker its CSP header, the same one `vite preview` sends.
+Deploys: the Vercel project's root directory is `packages/shell`; its `vercel.json` installs and builds the whole workspace from the repo root (`pnpm build`), serves `dist`, and sends the app worker its CSP header, the same one `vite preview` sends.
 
 `node scripts/smoke-e2e.cjs http://localhost:5173/` checks the same three things in Chromium (it needs Playwright installed where Node can find it).
 
